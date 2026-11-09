@@ -25,6 +25,7 @@ Yoraito Core provides the common building blocks used across all Yoraito micro-s
 | `yoraito_core.connectors.xero` | Xero: PKCE login (no client secret, so no hosted exchange), client within Xero's per-organisation limits (60 a minute, 1,000 or 5,000 a day), master data, budgets, P&L and balance sheet by month, trial balance, AR/AP aging from open invoices, and the ledger from Journals where Xero allows it (Advanced tier) |
 | `yoraito_core.connectors.base` | The `Connector` interface every accounting system implements |
 | `yoraito_core.exchange` | The hosted token exchange for Yoraito's Intuit app (stateless; never sees ledger data) |
+| `yoraito_core.mcp` | Scaffold for each tool's MCP server: the shared AI rules (numbers come from tools, never the model), a hash-chained audit log of every tool call, a client for the tool's local daemon, and `create_server`/`audited` (optional extra `yoraito-core[mcp]`). `SnapshotStore.sql_readonly` runs SQL from outside safely: one SELECT, no file access, a row limit and a timeout |
 
 MCP, AI agent and evidence-pack modules come next. The design notes and the spike they came from are in `yoraito-sync/spike/SPIKE.md`.
 
