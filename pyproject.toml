@@ -12,6 +12,8 @@ dependencies = [
     "keyring>=25",
     "pyarrow>=16",
     "starlette>=0.37",
+    # Windows has no IANA time zone database; pyarrow needs one to read UTC timestamp columns into Python.
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

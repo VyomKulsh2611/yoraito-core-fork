@@ -195,3 +195,16 @@ def test_sql_readonly_timeout(tmp_path):
     store = SnapshotStore(tmp_path)
     with pytest.raises(TimeoutError, match="stopped after 0.2 seconds"):
         store.sql_readonly("demo", "SELECT count(*) FROM range(100000000000)", timeout_seconds=0.2)
+
+
+def test_utc_timestamps_read_back_as_python_datetimes(tmp_path):
+    # Windows has no IANA time zone database; without tzdata, pyarrow refuses to turn a
+    # UTC timestamp column into Python datetimes ("zoneinfo ... must be installed").
+    store = SnapshotStore(tmp_path)
+    stamp = datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)
+    row = {"tenant_id": "t", "source_system": "test", "entity_type": "Account", "entity_id": "1", "name": "Cash",
+           "fully_qualified_name": None, "code": None, "active": True, "parent_id": None, "updated_at": stamp,
+           "record_json": "{}", "source_ref": "test:Account/1"}
+    store.write("t", "master_data", to_table("master_data", [row]), {"entity": "Account"}, partition="Account")
+    _, table = store.read("t", "master_data", partition="Account")
+    assert table.to_pylist()[0]["updated_at"] == stamp
