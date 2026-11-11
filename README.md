@@ -26,9 +26,53 @@ Yoraito Core provides the common building blocks used across all Yoraito micro-s
 | `yoraito_core.connectors.zoho` | Zoho Books: login at the user's data centre (US, EU, India, Australia, ...), read-only scopes, client within Zoho's limits (100 a minute per organisation; 1,000 to 10,000 a day by plan), master data, the ledger from every account's transactions, and the trial balance, P&L and balance sheet by month computed from it (Zoho's API has no report endpoints), AR/AP aging summary and detail from open invoices and bills. Accrual basis; no budgets in Zoho's API |
 | `yoraito_core.connectors.base` | The `Connector` interface every accounting system implements |
 | `yoraito_core.exchange` | The hosted token exchange for Yoraito's Intuit app (stateless; never sees ledger data). Container and deploy script in `deploy/exchange/` |
+| `yoraito_core.consolidation` | Multi-company consolidation: a group of member companies (any connector) under its own tenant, a standard chart (a 36-account default or a validated custom one), one mapping rule per member account with deterministic suggestions (account type per source system, then name and code) that people confirm, closing and average exchange rates, manual elimination entries, and the consolidated trial balance (with CTA and drill-down to every member account), P&L by month and balance sheet as `report_cells` |
 | `yoraito_core.mcp` | Scaffold for each tool's MCP server: the shared AI rules (numbers come from tools, never the model), a hash-chained audit log of every tool call, a client for the tool's local daemon, and `create_server`/`audited` (optional extra `yoraito-core[mcp]`). `SnapshotStore.sql_readonly` runs SQL from outside safely: one SELECT, no file access, a row limit and a timeout |
 
 MCP, AI agent and evidence-pack modules come next. The design notes and the spike they came from are in `yoraito-sync/spike/SPIKE.md`.
+
+## Multi-company consolidation
+
+`yoraito_core.consolidation` turns several synced companies into one set of figures. The setup lives in a group tenant (`group-<slug>`) as snapshot datasets, so every change has history:
+
+| Dataset | Holds |
+|---|---|
+| `consolidation_group` | Name, reporting currency, fiscal year start, chart in use; one row per member company |
+| `standard_chart` | The standard chart: code, name, section (which fixes classification and report position), role (`cta`, `retained_earnings`, `section_default`), keywords for suggestions |
+| `coa_mapping` | One rule per member account: standard code, `suggested` or `confirmed`, confidence, reason, `confirmed_by`/`confirmed_at`, cross-classification override |
+| `fx_rates` | Closing rates at a date and average rates for a period, entered by a person |
+| `eliminations` | Manual elimination entries in the reporting currency, balanced, by standard code |
+| `consolidation_detail` | Every amount behind each consolidated trial balance line |
+
+The rules, in short:
+
+- Suggestions are deterministic: the account type (QuickBooks, Xero and Zoho each have their own names) picks the section, then name keywords, name similarity and account code pick the account. Each comes with a confidence and the reason. A suggestion run never changes an existing rule; it only adds rules for new accounts.
+- Mapping an account across classifications (an asset to a revenue code) needs an explicit override.
+- Consolidation uses confirmed rules and refuses to run while an account with a balance is unmapped or only suggested (`include_suggested=True` gives a preview).
+- Members in another currency: balance-sheet lines at the closing rate, P&L lines at the average rate for their period (fiscal year to date in the trial balance, each month in the P&L by month). The difference goes to the CTA account in equity, per member. A missing rate stops the run and names every rate needed.
+- Eliminations are entered by hand and shown in their own column. Automatic intercompany matching is not done.
+- Not covered yet: historical rates for equity (equity is translated at the closing rate, so the CTA holds this year's average-versus-closing difference), minority interests, and members whose fiscal year differs from the group's.
+- The consolidated trial balance, P&L by month and balance sheet are written to the group tenant's `trial_balance` and `report_cells` with `source_system` `consolidation`, in the same row layout as the connectors' reports.
+
+```python
+from datetime import date
+from decimal import Decimal
+
+from yoraito_core import consolidation as c
+
+group = c.create_group(store, "Acme", [("qbo-123", "Acme US"), ("xero-abc", "Acme UK")], "USD",
+                       created_by="controller")
+c.suggest_mappings(store, group.group_id)
+c.confirm_rules(store, group.group_id, confirmed_by="controller", min_confidence=0.9)
+c.set_rule(store, group.group_id, "xero-abc", "<AccountID>", "6900", confirmed_by="controller")
+print(c.validate_mapping(store, group.group_id, date(2026, 3, 31)).summary())
+c.set_fx_rates(store, group.group_id, [
+    c.FxRate("GBP", "USD", c.CLOSING, date(2026, 3, 31), Decimal("1.27")),
+    c.FxRate("GBP", "USD", c.AVERAGE, date(2026, 3, 31), Decimal("1.26"), start_date=date(2026, 1, 1)),
+    # ... and one average rate per month for the P&L by month
+], entered_by="controller")
+c.write_consolidation(store, group.group_id, date(2026, 1, 1), date(2026, 3, 31))
+```
 
 ## License
 

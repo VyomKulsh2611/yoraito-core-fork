@@ -17,8 +17,33 @@
     Any source report in long form: one row per report row and column, with
     the row's section path. Templates pivot it back into a layout.
 
+Multi-company consolidation (:mod:`yoraito_core.consolidation`) keeps its
+setup under a group tenant (``group-<slug>``), in these datasets:
+
+``consolidation_group``
+    The group: name, reporting currency, fiscal year start, the chart in use;
+    one row per member company (tenant).
+``standard_chart``
+    The standard chart the members are mapped to: code, name, classification,
+    section, role, keywords.
+``coa_mapping``
+    One rule per member account: the standard code it maps to, ``suggested``
+    or ``confirmed``, confidence and reason, who confirmed it and when.
+``fx_rates``
+    Exchange rates the user entered: closing rates at a date, average rates
+    for a period.
+``eliminations``
+    Manual elimination entries, one row per line, in the reporting currency.
+``consolidation_detail``
+    What each consolidated trial balance line is made of: every member account
+    (local amount, rate, translated amount), elimination line and CTA amount.
+
+The consolidated trial balance and reports go into the group tenant's own
+``trial_balance`` and ``report_cells``, with ``source_system`` "consolidation".
+
 Every row carries ``source_ref``: where the value came from in the source
-system (report and row, or entity and id). Lineage and evidence build on it.
+system (report and row, or entity and id), or ``user:<name>`` for what a
+person entered. Lineage and evidence build on it.
 """
 
 from __future__ import annotations
@@ -150,12 +175,131 @@ REPORT_CELLS = pa.schema(
     ]
 )
 
+RATE = pa.decimal128(18, 10)
+TIMESTAMP = pa.timestamp("us", tz="UTC")
+
+CONSOLIDATION_GROUP = pa.schema(
+    [
+        pa.field("tenant_id", pa.string(), nullable=False),  # the group tenant, group-<slug>
+        pa.field("name", pa.string(), nullable=False),
+        pa.field("reporting_currency", pa.string(), nullable=False),
+        pa.field("fiscal_year_start_month", pa.int32(), nullable=False),
+        pa.field("chart_name", pa.string(), nullable=False),
+        pa.field("member_index", pa.int32(), nullable=False),
+        pa.field("member_tenant_id", pa.string(), nullable=False),
+        pa.field("member_name", pa.string()),
+        pa.field("created_by", pa.string()),
+        pa.field("created_at", TIMESTAMP),
+        pa.field("updated_by", pa.string()),
+        pa.field("updated_at", TIMESTAMP),
+        pa.field("source_ref", pa.string(), nullable=False),
+    ]
+)
+
+STANDARD_CHART = pa.schema(
+    [
+        pa.field("tenant_id", pa.string(), nullable=False),
+        pa.field("chart_name", pa.string(), nullable=False),
+        pa.field("code", pa.string(), nullable=False),
+        pa.field("name", pa.string(), nullable=False),
+        pa.field("classification", pa.string(), nullable=False),
+        pa.field("section", pa.string(), nullable=False),
+        pa.field("role", pa.string()),  # cta, retained_earnings, section_default
+        pa.field("keywords", pa.list_(pa.string())),
+        pa.field("source_ref", pa.string(), nullable=False),
+    ]
+)
+
+COA_MAPPING = pa.schema(
+    [
+        pa.field("tenant_id", pa.string(), nullable=False),
+        pa.field("member_tenant_id", pa.string(), nullable=False),
+        pa.field("source_system", pa.string(), nullable=False),
+        pa.field("account_id", pa.string(), nullable=False),
+        pa.field("account_code", pa.string()),
+        pa.field("account_name", pa.string()),
+        pa.field("account_type", pa.string()),
+        pa.field("account_classification", pa.string()),
+        pa.field("standard_code", pa.string(), nullable=False),
+        pa.field("status", pa.string(), nullable=False),  # suggested or confirmed
+        pa.field("confidence", pa.float64()),
+        pa.field("reason", pa.string()),
+        pa.field("cross_class_override", pa.bool_(), nullable=False),
+        pa.field("created_at", TIMESTAMP),
+        pa.field("confirmed_by", pa.string()),
+        pa.field("confirmed_at", TIMESTAMP),
+        pa.field("source_ref", pa.string(), nullable=False),
+    ]
+)
+
+FX_RATES = pa.schema(
+    [
+        pa.field("tenant_id", pa.string(), nullable=False),
+        pa.field("from_currency", pa.string(), nullable=False),
+        pa.field("to_currency", pa.string(), nullable=False),
+        pa.field("rate_type", pa.string(), nullable=False),  # closing or average
+        pa.field("start_date", pa.date32()),  # average rates: first day of the period
+        pa.field("end_date", pa.date32(), nullable=False),  # closing date, or last day of the period
+        pa.field("rate", RATE, nullable=False),  # 1 from_currency = rate to_currency
+        pa.field("note", pa.string()),
+        pa.field("entered_by", pa.string()),
+        pa.field("entered_at", TIMESTAMP),
+        pa.field("source_ref", pa.string(), nullable=False),
+    ]
+)
+
+ELIMINATIONS = pa.schema(
+    [
+        pa.field("tenant_id", pa.string(), nullable=False),
+        pa.field("entry_id", pa.string(), nullable=False),
+        pa.field("entry_date", pa.date32(), nullable=False),
+        pa.field("description", pa.string(), nullable=False),
+        pa.field("line_number", pa.int32(), nullable=False),
+        pa.field("standard_code", pa.string(), nullable=False),
+        pa.field("debit", AMOUNT, nullable=False),
+        pa.field("credit", AMOUNT, nullable=False),
+        pa.field("currency", pa.string(), nullable=False),
+        pa.field("memo", pa.string()),
+        pa.field("created_by", pa.string()),
+        pa.field("created_at", TIMESTAMP),
+        pa.field("source_ref", pa.string(), nullable=False),
+    ]
+)
+
+CONSOLIDATION_DETAIL = pa.schema(
+    [
+        pa.field("tenant_id", pa.string(), nullable=False),
+        pa.field("as_of", pa.date32(), nullable=False),
+        pa.field("standard_code", pa.string(), nullable=False),
+        pa.field("standard_name", pa.string(), nullable=False),
+        pa.field("contributor", pa.string(), nullable=False),  # member, elimination or cta
+        pa.field("member_tenant_id", pa.string()),
+        pa.field("source_system", pa.string()),
+        pa.field("account_id", pa.string()),
+        pa.field("account_code", pa.string()),
+        pa.field("account_name", pa.string()),
+        pa.field("local_amount", AMOUNT, nullable=False),  # debit-positive, in local_currency
+        pa.field("local_currency", pa.string(), nullable=False),
+        pa.field("rate_type", pa.string(), nullable=False),  # closing, average, same_currency, reporting, cta
+        pa.field("rate", RATE, nullable=False),
+        pa.field("amount", AMOUNT, nullable=False),  # debit-positive, in currency (the reporting currency)
+        pa.field("currency", pa.string(), nullable=False),
+        pa.field("source_ref", pa.string(), nullable=False),
+    ]
+)
+
 DATASETS: dict[str, pa.Schema] = {
     "trial_balance": TRIAL_BALANCE,
     "general_ledger": GENERAL_LEDGER,
     "master_data": MASTER_DATA,
     "budget": BUDGET,
     "report_cells": REPORT_CELLS,
+    "consolidation_group": CONSOLIDATION_GROUP,
+    "standard_chart": STANDARD_CHART,
+    "coa_mapping": COA_MAPPING,
+    "fx_rates": FX_RATES,
+    "eliminations": ELIMINATIONS,
+    "consolidation_detail": CONSOLIDATION_DETAIL,
 }
 
 
