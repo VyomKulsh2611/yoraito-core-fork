@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux for speed; Windows because the tools ship as Windows apps (keyring, paths).
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install (versions from uv.lock)
+        run: uv sync --frozen --all-extras
+      - name: Lint (pyflakes and syntax errors)
+        run: uvx ruff@0.17.4 check src tests
+      - name: Tests
+        run: uv run --frozen pytest -q

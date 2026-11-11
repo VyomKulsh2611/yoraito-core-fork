@@ -35,3 +35,11 @@ packages = ["src/yoraito_core"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint]
+# Pyflakes and syntax errors; CI runs `ruff check src tests`.
+select = ["F", "E9"]
+
+[tool.ruff.lint.per-file-ignores]
+# Imports pytest fixtures from test_quickbooks_pulls; pyflakes reads their use as parameters as redefinitions.
+"tests/test_connector.py" = ["F811"]
