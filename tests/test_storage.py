@@ -208,3 +208,15 @@ def test_utc_timestamps_read_back_as_python_datetimes(tmp_path):
     store.write("t", "master_data", to_table("master_data", [row]), {"entity": "Account"}, partition="Account")
     _, table = store.read("t", "master_data", partition="Account")
     assert table.to_pylist()[0]["updated_at"] == stamp
+
+
+def test_sql_readonly_returns_utc_timestamps(tmp_path):
+    # DuckDB returns TIMESTAMP WITH TIME ZONE values through pytz; without it every query that selects one fails.
+    store = SnapshotStore(tmp_path)
+    stamp = datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)
+    row = {"tenant_id": "t", "source_system": "test", "entity_type": "Account", "entity_id": "1", "name": "Cash",
+           "fully_qualified_name": None, "code": None, "active": True, "parent_id": None, "updated_at": stamp,
+           "record_json": "{}", "source_ref": "test:Account/1"}
+    store.write("t", "master_data", to_table("master_data", [row]), {"entity": "Account"}, partition="Account")
+    result = store.sql_readonly("t", "SELECT entity_id, updated_at FROM master_data")
+    assert result.rows[0][1] == stamp
