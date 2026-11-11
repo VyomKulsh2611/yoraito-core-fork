@@ -36,7 +36,7 @@ from ...storage import SnapshotStore
 from ..base import BASES, CompanySettings, FullSyncRequired
 from ..quickbooks.pull import report_key
 from .client import XeroClient, XeroNotPermitted, parse_xero_date
-from .reports import CLASSIFICATION, aging_cells, journal_rows, report_cell_rows, trial_balance_rows
+from .reports import aging_cells, journal_rows, report_cell_rows, trial_balance_rows
 
 MASTER_ENDPOINTS = [  # (entity, path, response key, paged, params)
     ("Account", "Accounts", "Accounts", False, {}),
