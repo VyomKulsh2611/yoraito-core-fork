@@ -102,6 +102,10 @@ class FakeXero:
         self.journals = list(JOURNALS)
         self.journals_allowed = journals_allowed
         self.refreshes = 0
+        self.logins = 0
+        # What GET /connections knows, each with the login (authEventId) that connected it.
+        self.connections = [{"tenantId": TENANT, "tenantType": "ORGANISATION", "tenantName": "Maple", "authEventId": "event-1"},
+                            {"tenantId": "pm", "tenantType": "PRACTICEMANAGER", "tenantName": None, "authEventId": "event-1"}]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -110,11 +114,13 @@ class FakeXero:
             form = parse_qs(request.content.decode())
             assert "client_secret" not in form
             self.refreshes += form["grant_type"] == ["refresh_token"]
-            return httpx.Response(200, json={"access_token": jwt({"xero_userid": "user-1"}), "expires_in": 1800,
+            self.logins += form["grant_type"] == ["authorization_code"]
+            claims = {"xero_userid": "user-1", "authentication_event_id": f"event-{self.logins}"}
+            return httpx.Response(200, json={"access_token": jwt(claims), "expires_in": 1800,
                                              "refresh_token": f"rt-{self.refreshes}", "token_type": "Bearer"})
         if url.host == "api.xero.com" and url.path == "/connections":
-            return httpx.Response(200, json=[{"tenantId": TENANT, "tenantType": "ORGANISATION", "tenantName": "Maple"},
-                                             {"tenantId": "pm", "tenantType": "PRACTICEMANAGER", "tenantName": None}])
+            event = q.get("authEventId")
+            return httpx.Response(200, json=[c for c in self.connections if not event or c["authEventId"] == event])
         assert request.headers["xero-tenant-id"] == TENANT
         name = url.path.split("/api.xro/2.0/")[1]
         page = int(q.get("page", 1))
@@ -220,6 +226,29 @@ def test_login_is_stored_per_xero_user_and_rotates(xero, auth):
     auth.access_token("user-1")
     assert auth.login("user-1").refresh_token == "rt-1"  # the rotated token was saved
     assert [c["tenantId"] for c in auth.connections("user-1")] == [TENANT]
+
+
+def test_connections_can_be_limited_to_one_login(xero, auth):
+    assert auth.login("user-1").auth_event_id == "event-1"
+    # The same Xero user connects again and ticks one more organisation.
+    xero.connections.append({"tenantId": "org-new", "tenantType": "ORGANISATION", "tenantName": "New",
+                             "authEventId": "event-2"})
+    second = auth.exchange_code("code-2", "verifier", "http://localhost:8765/oauth/xero/callback")
+    assert second.auth_event_id == "event-2"
+    assert [c["tenantId"] for c in auth.connections("user-1")] == [TENANT, "org-new"]
+    assert [c["tenantId"] for c in auth.connections("user-1", second.auth_event_id)] == ["org-new"]
+    sent = [r for r in xero.requests if r.url.path == "/connections"][-1]
+    assert sent.url.params["authEventId"] == "event-2"
+    # A refresh keeps the event id of the login.
+    auth.invalidate_access("user-1")
+    auth.access_token("user-1")
+    assert auth.login("user-1").auth_event_id == "event-2"
+
+
+def test_a_login_saved_before_event_ids_still_loads(auth):
+    old = {"auth_id": "user-1", "refresh_token": "rt", "refresh_expires_at": 9e12, "client_id": "client-1"}
+    auth.store.set("xero:user-1:login", json.dumps(old))
+    assert auth.login("user-1").auth_event_id == ""
 
 
 def test_expired_login(xero, auth):

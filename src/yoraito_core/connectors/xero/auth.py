@@ -76,6 +76,9 @@ class XeroLogin:
     refresh_token: str
     refresh_expires_at: float
     client_id: str
+    # The ``authentication_event_id`` claim of the login that saved this entry: the
+    # organisations ticked in that one login share it (see ``connections``).
+    auth_event_id: str = ""
 
 
 class XeroAuth:
@@ -106,10 +109,11 @@ class XeroAuth:
             raise XeroAuthError(f"Xero token endpoint returned {response.status_code} {detail}".strip())
         return response.json()
 
-    def _save(self, auth_id: str, body: dict) -> XeroLogin:
+    def _save(self, auth_id: str, body: dict, auth_event_id: str = "") -> XeroLogin:
         now = self.clock()
         login = XeroLogin(auth_id=auth_id, refresh_token=body["refresh_token"],
-                          refresh_expires_at=now + 60 * 24 * 3600, client_id=self.client_id)
+                          refresh_expires_at=now + 60 * 24 * 3600, client_id=self.client_id,
+                          auth_event_id=auth_event_id)
         self.store.set(self._entry(auth_id), json.dumps(asdict(login)))
         self._access[auth_id] = (body["access_token"], now + float(body.get("expires_in", 1800)))
         return login
@@ -123,7 +127,7 @@ class XeroAuth:
         auth_id = claims.get("xero_userid") or claims.get("sub") or claims.get("authentication_event_id")
         if not auth_id:
             raise XeroAuthError("could not tell which Xero user signed in")
-        return self._save(str(auth_id), body)
+        return self._save(str(auth_id), body, str(claims.get("authentication_event_id") or ""))
 
     def login(self, auth_id: str) -> XeroLogin | None:
         raw = self.store.get(self._entry(auth_id))
@@ -148,13 +152,23 @@ class XeroAuth:
                 raise XeroAuthError("the Xero login expired after 60 days; connect again")
             body = self._post_token({"grant_type": "refresh_token", "refresh_token": login.refresh_token})
             # Xero rotates the refresh token on every use: store the new one first.
-            self._save(auth_id, body)
+            self._save(auth_id, body, login.auth_event_id)
             return body["access_token"]
 
-    def connections(self, auth_id: str) -> list[dict]:
-        """Organisations this login may read (tenantType ORGANISATION only)."""
-        response = self.http.get(CONNECTIONS_URL, headers={"Authorization": f"Bearer {self.access_token(auth_id)}",
-                                                           "Accept": "application/json"})
+    def connections(self, auth_id: str, auth_event_id: str | None = None) -> list[dict]:
+        """Organisations this login may read (tenantType ORGANISATION only).
+
+        Without ``auth_event_id`` this is every organisation the Xero user has ever
+        connected to the app. With the ``authentication_event_id`` of a login
+        (``XeroLogin.auth_event_id`` right after ``exchange_code``), Xero returns only
+        the organisations ticked in that login: ``GET /connections?authEventId=``,
+        a filter in Xero's Identity API definition (xero-identity.yaml, checked
+        11 Nov 2026).
+        """
+        params = {"authEventId": auth_event_id} if auth_event_id else None
+        response = self.http.get(CONNECTIONS_URL, params=params,
+                                 headers={"Authorization": f"Bearer {self.access_token(auth_id)}",
+                                          "Accept": "application/json"})
         if response.status_code != 200:
             raise XeroAuthError(f"Xero connections returned {response.status_code}")
         return [c for c in response.json() if c.get("tenantType") == "ORGANISATION"]
