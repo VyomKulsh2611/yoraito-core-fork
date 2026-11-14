@@ -320,6 +320,11 @@ def general_ledger_rows(report: dict, tenant_id: str, entity_name: str, accounts
         account_label, account_id = cell(row, "account_name")
         account_id = account_id or next((r for r in reversed(row.path_refs) if r), "")
         if not account_id:
+            if not debit and not credit:
+                # QuickBooks lists zero-amount lines that post to no account under a "Not Specified"
+                # section, e.g. the Payment it creates "to link credits to charges". They change no
+                # balance, so there is nothing to store.
+                continue
             raise ReportError(f"GeneralLedger row {row.index} has no account id")
         account = accounts.get(account_id, {})
         n = seen.get((txn_id, account_id), 0)
