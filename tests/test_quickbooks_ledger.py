@@ -81,6 +81,27 @@ def test_general_ledger_account_from_section_header():
     assert {r["account_id"] for r in rows} == {"84", "1", "7", "33", "13", "35"}
 
 
+def not_specified(amount: str) -> tuple:
+    """The section QuickBooks adds for lines that post to no account (seen in an Intuit sandbox company)."""
+    return ("", "Not Specified", [
+        {"tx_date": "2026-10-11", "txn_type": ("Payment", "74"), "is_adj": "No",
+         "cust_name": ("Amy's Bird Sanctuary", "1"), "memo": "Created by QB Online to link credits to charges.",
+         "account_name": ("", ""), "debt_amt": amount},
+    ])
+
+
+def test_general_ledger_skips_zero_lines_without_an_account():
+    sections = copy.deepcopy(GL_OCTOBER) + [not_specified(".00")]
+    rows = general_ledger_rows(gl_report(sections), "qbo-1", "Co", accounts(), GL_COLUMNS)
+    assert len(rows) == 7 and "74" not in {r["transaction_id"] for r in rows}
+
+
+def test_general_ledger_amount_without_an_account_is_an_error():
+    sections = copy.deepcopy(GL_OCTOBER) + [not_specified("10.00")]
+    with pytest.raises(ReportError, match="no account id"):
+        general_ledger_rows(gl_report(sections), "qbo-1", "Co", accounts(), GL_COLUMNS)
+
+
 def test_general_ledger_must_balance():
     sections = copy.deepcopy(GL_OCTOBER)
     sections[0][2][0]["debt_amt"] = "1000.01"
