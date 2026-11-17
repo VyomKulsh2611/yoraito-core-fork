@@ -10,14 +10,17 @@ Tally specifics:
 
 * Opening balances are a field of each ledger, as of the books' beginning, not
   vouchers. They are added as postings dated the day before the books begin.
+* Stock: with accounts integrated with inventory, Tally values stock from its
+  stock items, not from ledgers or vouchers (ledgers-and-groups-in-tallyprime).
+  The connector asks TallyPrime for those values (the opening stock, and the
+  stock at each date a report needs) and :func:`stock_postings` turns them into
+  a "Closing Stock" asset under Current Assets and a "Change in Stock" line in
+  cost of goods sold. On a real company (17 Nov 2026) that made the profit for
+  each year equal TallyPrime's to the rupee; without it, profit was before the
+  change in stock and the balance sheet had no stock.
 * Tally lets the opening balances differ (it shows "Difference in opening
-  balances"); with accounts integrated with inventory, the opening stock is
-  valued from stock items, not ledgers, and also shows up there. The difference
-  gets its own row so the trial balance balances.
-* Stock: with integrated inventory Tally values closing stock from inventory
-  records, not vouchers (ledgers-and-groups-in-tallyprime). Those values are
-  not pulled, so gross profit here is before the change in stock, and
-  Stock-in-Hand shows only what was posted to its ledgers.
+  balances"). The opening stock counts with them; what is left gets its own
+  row so the trial balance balances.
 * Aging: Tally's bill-wise outstanding reports (Bills Receivable, Bills
   Payable) are named in the documentation but their XML layout is not, and
   rebuilding bills from voucher bill allocations needs every voucher since the
@@ -41,6 +44,10 @@ RETAINED_ID = "retained-earnings"
 RETAINED_NAME = "Retained Earnings (earlier years' profit)"
 OPENING_DIFFERENCE_ID = "opening-difference"
 OPENING_DIFFERENCE_NAME = "Difference in opening balances"
+CLOSING_STOCK_ID = "closing-stock"
+CLOSING_STOCK_NAME = "Closing Stock"
+STOCK_CHANGE_ID = "change-in-stock"
+STOCK_CHANGE_NAME = "Change in Stock"
 
 Posting = tuple[str, date, Decimal]  # (account id, date, debit - credit)
 
@@ -67,11 +74,15 @@ def opening_date(books_from: date | None) -> date:
     return (books_from or date(1900, 1, 2)) - timedelta(days=1)
 
 
-def opening_postings(accounts: dict[str, Account], books_from: date | None) -> tuple[list[Posting], Account | None]:
-    """Ledger opening balances as postings the day before the books begin, plus
-    the balancing "Difference in opening balances" account when they do not net to zero."""
+def opening_postings(accounts: dict[str, Account], books_from: date | None,
+                     stock_opening: Decimal = ZERO) -> tuple[list[Posting], Account | None]:
+    """Ledger opening balances (and the opening stock, debit-positive) as postings
+    the day before the books begin, plus the balancing "Difference in opening
+    balances" account when they do not net to zero."""
     day = opening_date(books_from)
     postings = [(a.id, day, a.opening) for a in accounts.values() if a.opening]
+    if stock_opening:
+        postings.append((CLOSING_STOCK_ID, day, stock_opening))
     difference = -sum((net for _, _, net in postings), ZERO)
     if not difference:
         return postings, None
@@ -79,6 +90,33 @@ def opening_postings(accounts: dict[str, Account], books_from: date | None) -> t
     account = Account(id=OPENING_DIFFERENCE_ID, name=OPENING_DIFFERENCE_NAME, parent="", primary=OPENING_DIFFERENCE_NAME,
                       classification=side)
     return postings + [(OPENING_DIFFERENCE_ID, day, difference)], account
+
+
+def stock_accounts() -> dict[str, Account]:
+    """The two accounts stock postings use (see :func:`stock_postings`)."""
+    return {
+        CLOSING_STOCK_ID: Account(id=CLOSING_STOCK_ID, name=CLOSING_STOCK_NAME, parent="Stock-in-Hand",
+                                  primary="Current Assets", classification="Asset", nearest="Stock-in-Hand",
+                                  is_stock=True),
+        STOCK_CHANGE_ID: Account(id=STOCK_CHANGE_ID, name=STOCK_CHANGE_NAME, parent="", primary=STOCK_CHANGE_NAME,
+                                 classification="Expense", pnl_section="Cost of Goods Sold"),
+    }
+
+
+def stock_postings(opening: Decimal, closing: dict[date, Decimal]) -> list[Posting]:
+    """Stock as TallyPrime values it. ``opening``: the opening stock (posted by
+    :func:`opening_postings`); ``closing``: the stock at the end of each date.
+    At each date the change since the date before goes to Closing Stock against
+    Change in Stock, so a balance on any of those dates is TallyPrime's value and
+    the P&L between two of them carries the change in stock."""
+    out: list[Posting] = []
+    previous = opening
+    for day in sorted(closing):
+        change = closing[day] - previous
+        if change:
+            out += [(CLOSING_STOCK_ID, day, change), (STOCK_CHANGE_ID, day, -change)]
+        previous = closing[day]
+    return out
 
 
 # -- balances --------------------------------------------------------------------------------
