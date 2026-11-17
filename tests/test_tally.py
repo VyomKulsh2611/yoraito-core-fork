@@ -666,9 +666,35 @@ def test_stock_is_valued_as_tallyprime_values_its_stock_items(fake, connector, s
     path = rows(store, "SELECT DISTINCT row_path FROM report_cells WHERE report_name = 'ProfitAndLoss' "
                        "AND row_label = 'Change in Stock'")
     assert path == [{"row_path": "Cost of Goods Sold"}]
-    # A month end is read as the next month's opening, a day Educational mode accepts.
-    assert ("20261001", "20261001") in fake.stock_requests() and ("20251001", "20251001") not in fake.stock_requests()
+    # Each month's change is in the ledger, so the ledger adds up to the trial balance.
+    stock = rows(store, "SELECT transaction_date, account_name, debit, credit, account_type, account_classification "
+                        "FROM general_ledger WHERE transaction_type = 'Stock Valuation' ORDER BY transaction_date, "
+                        "line_item_id")
+    assert [(r["transaction_date"], r["account_name"], r["debit"], r["credit"]) for r in stock] == [
+        (date(2026, 9, 30), "Closing Stock", 0, 2000), (date(2026, 9, 30), "Change in Stock", 2000, 0),
+        (date(2026, 10, 31), "Closing Stock", 8000, 0), (date(2026, 10, 31), "Change in Stock", 0, 8000)]
+    assert (stock[0]["account_type"], stock[1]["account_classification"]) == ("Current Assets", "Expense")
+    # A month end is read as the next month's opening, a day Educational mode accepts; each day once.
+    assert ("20261001", "20261001") in fake.stock_requests()
+    assert len(fake.stock_requests()) == len(set(fake.stock_requests())) == 20  # opening, then 19 month ends
     assert any("Stock is valued as TallyPrime values" in n for n in result["notes"])
+
+
+def test_the_current_months_stock_is_dated_today(fake, connector, store):
+    """The sync loop pulls up to the end of the current month; its stock entry is valued and dated today,
+    so the trial balance as of today has it."""
+    fake.openings["Capital"] = "155000.00"
+    fake.stock = [("20250331", "-5000.00"), ("20260905", "-3000.00"), ("20261002", "-11000.00")]
+    connector.pull_all(store, date(2026, 4, 1), AS_OF)
+    today = date(2026, 10, 20)
+    connector.pull_recent(store, ["2026-10"], date(2026, 4, 1), AS_OF, today)
+    october = rows(store, "SELECT transaction_date, debit FROM general_ledger WHERE transaction_type = "
+                          "'Stock Valuation' AND account_name = 'Closing Stock' AND transaction_date > ?",
+                   [date(2026, 9, 30)])
+    assert october == [{"transaction_date": today, "debit": 8000}]
+    assert ("20261001", "20261020") in fake.stock_requests()  # the closing value of 1 to 20 October
+    tb = {r["account_name"]: r for r in rows(store, "SELECT * FROM trial_balance")}
+    assert tb["Closing Stock"]["as_of"] == today and tb["Closing Stock"]["debit"] == 11000
 
 
 def test_stock_in_hand_ledgers_mean_stock_items_are_not_valued(fake, connector, store):

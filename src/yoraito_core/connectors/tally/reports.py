@@ -12,12 +12,13 @@ Tally specifics:
   vouchers. They are added as postings dated the day before the books begin.
 * Stock: with accounts integrated with inventory, Tally values stock from its
   stock items, not from ledgers or vouchers (ledgers-and-groups-in-tallyprime).
-  The connector asks TallyPrime for those values (the opening stock, and the
-  stock at each date a report needs) and :func:`stock_postings` turns them into
-  a "Closing Stock" asset under Current Assets and a "Change in Stock" line in
-  cost of goods sold. On a real company (17 Nov 2026) that made the profit for
-  each year equal TallyPrime's to the rupee; without it, profit was before the
-  change in stock and the balance sheet had no stock.
+  The connector asks TallyPrime for those values: the opening stock counts with
+  the opening balances, and each month's change goes into the general ledger
+  (:func:`stock_ledger_rows`) between a "Closing Stock" asset under Current
+  Assets and a "Change in Stock" line in cost of goods sold, so the ledger adds
+  up to the trial balance. On a real company (17 Nov 2026) that made the profit
+  for each year equal TallyPrime's to the rupee; without it, profit was before
+  the change in stock and the balance sheet had no stock.
 * Tally lets the opening balances differ (it shows "Difference in opening
   balances"). The opening stock counts with them; what is left gets its own
   row so the trial balance balances.
@@ -103,20 +104,34 @@ def stock_accounts() -> dict[str, Account]:
     }
 
 
-def stock_postings(opening: Decimal, closing: dict[date, Decimal]) -> list[Posting]:
-    """Stock as TallyPrime values it. ``opening``: the opening stock (posted by
-    :func:`opening_postings`); ``closing``: the stock at the end of each date.
-    At each date the change since the date before goes to Closing Stock against
-    Change in Stock, so a balance on any of those dates is TallyPrime's value and
-    the P&L between two of them carries the change in stock."""
-    out: list[Posting] = []
-    previous = opening
-    for day in sorted(closing):
-        change = closing[day] - previous
-        if change:
-            out += [(CLOSING_STOCK_ID, day, change), (STOCK_CHANGE_ID, day, -change)]
-        previous = closing[day]
-    return out
+def stock_ledger_rows(tenant_id: str, company_name: str, currency: str, day: date, change: Decimal,
+                      month: date) -> list[dict]:
+    """``general_ledger`` rows for a month's change in stock (debit-positive), dated ``day``
+    (the month's end, or the last day pulled): Closing Stock against Change in Stock."""
+    if not change:
+        return []
+    accounts = stock_accounts()
+    transaction_id = f"stock-valuation:{month:%Y-%m}"
+    rows = []
+    for index, (account_id, net) in enumerate(((CLOSING_STOCK_ID, change), (STOCK_CHANGE_ID, -change)), start=1):
+        account = accounts[account_id]
+        debit, credit = (net, ZERO) if net > 0 else (ZERO, -net)
+        rows.append({
+            "tenant_id": tenant_id, "source_system": "tally", "transaction_id": transaction_id,
+            "transaction_type": "Stock Valuation", "line_item_id": f"{transaction_id}:{index}",
+            "transaction_date": day, "posting_date": None, "doc_number": None,
+            "account_id": account_id, "account_code": None, "account_name": account.name,
+            "account_type": account.primary, "account_sub_type": account.nearest,
+            "account_classification": account.classification,
+            "debit": debit, "credit": credit, "amount": debit - credit,
+            "currency": currency, "transaction_currency": currency, "exchange_rate": None,
+            "entity_name": company_name, "contact_type": None, "contact_id": None, "contact_name": None,
+            "class_id": None, "class_name": None, "location_id": None, "location_name": None,
+            "memo": f"Change in stock for {month:%b %Y}, from TallyPrime's stock item values",
+            "is_adjustment": None, "is_deleted": False, "updated_at": None,
+            "source_ref": f"tally:computed/stock-valuation?month={month:%Y-%m}#{account_id}",
+        })
+    return rows
 
 
 # -- balances --------------------------------------------------------------------------------
