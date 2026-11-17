@@ -19,10 +19,13 @@ sign of ``AMOUNT`` decides, because that is what makes a voucher's entries add
 up to zero. Disagreements are counted so they can be checked.
 
 Invoices: whether an exported item invoice lists the sales ledger's share in
-its ledger entries or only under the items is not documented. The ledger
-entries are used on their own when they balance; the items' accounting
-allocations are added when that is what makes the voucher balance. A voucher
-that still does not balance is kept and reported.
+its ledger entries or only under the items is not documented. In TallyPrime
+7.2's voucher export (17 Nov 2026) it is in ``ALLLEDGERENTRIES.LIST``, next to
+the party and tax ledgers, and those entries balance on their own; the same
+invoice also carries ``LEDGERENTRIES.LIST`` without that share, so
+``ALLLEDGERENTRIES.LIST`` is read first. The items' accounting allocations are
+added only when that is what makes the voucher balance. A voucher that still
+does not balance is kept and reported.
 """
 
 from __future__ import annotations
@@ -62,8 +65,8 @@ class VoucherStats:
     def notes(self) -> list[str]:
         out = []
         if self.outside_window:
-            out.append(f"Tally's Day Book returned {self.outside_window} vouchers dated outside the requested month "
-                       "(left out); it may not have applied SVFROMDATE/SVTODATE")
+            out.append(f"TallyPrime returned {self.outside_window} vouchers dated outside the requested month or "
+                       "with no date (left out)")
         skipped = []
         if self.cancelled:
             skipped.append(f"{self.cancelled} cancelled")

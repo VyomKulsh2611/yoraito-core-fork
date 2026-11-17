@@ -8,12 +8,15 @@ port and the company's name. What is pulled:
   financial year beginning, base currency symbol), groups, ledgers (with
   parent group, opening balance and GSTIN), voucher types, stock items; party
   ledgers (Sundry Debtors and Sundry Creditors, at any depth) become contacts;
-* the general ledger from the Day Book, one month per request, one row per
-  ledger entry of every voucher that posts to the books;
+* the general ledger from the company's vouchers, one month per request (see
+  :meth:`.client.TallyClient.vouchers`), one row per ledger entry of every
+  voucher that posts to the books;
 * the trial balance, P&L by month and balance sheet by month, computed from
-  the opening balances and the stored ledger (:mod:`.reports`). The closing
-  balances Tally reports for balance-sheet ledgers are compared with the
-  computed ones and differences are noted;
+  the opening balances and the stored ledger (:mod:`.reports`). Stock is at
+  the values TallyPrime gives its stock items: each month's change is a
+  "Stock Valuation" entry in the ledger. The closing balances Tally
+  reports for balance-sheet ledgers are compared with the computed ones and
+  differences are noted;
 * AR and AP aging from the party ledgers' balances (see :mod:`.reports` for why
   not from bills).
 
@@ -34,14 +37,28 @@ import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from ...ledger import to_table
 from ...storage import SnapshotStore
 from ..base import CompanySettings
 from ..quickbooks.pull import report_key
 from .client import TallyClient, TallyCompanyNotOpen, TallyResponseError
-from .masters import Account, Chart, VoucherTypes, company_key, currency_code, group_from, name_of, norm, parse_date, text
+from .masters import (
+    ZERO,
+    Account,
+    Chart,
+    VoucherTypes,
+    company_key,
+    currency_code,
+    debit_positive,
+    group_from,
+    name_of,
+    norm,
+    parse_date,
+    text,
+)
 from .reports import (
     aging_detail_cells,
     aging_summary_cells,
@@ -53,6 +70,8 @@ from .reports import (
     opening_date,
     opening_postings,
     profit_and_loss_cells,
+    stock_accounts,
+    stock_ledger_rows,
     trial_balance_rows,
 )
 from .vouchers import VoucherStats, ledger_rows
@@ -61,6 +80,7 @@ GROUP_METHODS = ("Name", "Parent", "GUID", "IsRevenue", "IsDeemedPositive", "Aff
 LEDGER_METHODS = ("Name", "Parent", "GUID", "MasterID", "OpeningBalance", "ClosingBalance", "PartyGSTIN")
 VOUCHER_TYPE_METHODS = ("Name", "Parent", "GUID")
 STOCK_ITEM_METHODS = ("Name", "Parent", "GUID", "BaseUnits")
+STOCK_VALUE_METHODS = ("Name", "OpeningValue", "ClosingValue")
 DEFAULT_FISCAL_START_MONTH = 4  # April, the Indian financial year
 
 
@@ -100,6 +120,9 @@ class TallyConnector:
         self._groups: list | None = None
         self._ledgers: dict[date, list[ET.Element]] = {}
         self._types: VoucherTypes | None = None
+        self._stock_items: bool | None = None       # value stock from stock items?
+        self._stock: dict[date, Decimal] = {}       # stock at the end of a day, debit-positive
+        self._stock_failed = False
         self.notes: list[str] = []
 
     def _note(self, note: str) -> None:
@@ -138,7 +161,7 @@ class TallyConnector:
                 "name": name_of(match), "guid": text(match, "GUID") or None,
                 "books_from": parse_date(text(match, "BOOKSFROM")),
                 "starting_from": parse_date(text(match, "STARTINGFROM")),
-                "currency_symbol": text(match, "BASECURRENCYSYMBOL") or None,
+                "currency_symbol": text(match, "CURRENCYNAME") or None,
             }
         return self._company
 
@@ -253,7 +276,11 @@ class TallyConnector:
 
     # -- general ledger -----------------------------------------------------------------------
 
-    def _pull_months(self, store: SnapshotStore, months: list[date], end: date, basis: str) -> dict:
+    def _pull_months(self, store: SnapshotStore, months: list[date], end: date, basis: str,
+                     today: date | None = None) -> dict:
+        """Each month's vouchers, and its change in stock up to its last day or ``today``
+        (default: the date), whichever is first."""
+        today = today or date.today()
         settings = self.company_settings()
         chart = self.chart()
         types = self.voucher_types()
@@ -263,9 +290,10 @@ class TallyConnector:
             last = min(month_end(first), end)
             if first > last:
                 continue
-            vouchers = self.client.day_book(first, last)
+            vouchers = self.client.vouchers(first, last, settings.books_from)
             rows = ledger_rows(vouchers, chart, types, self.tenant_id, settings.name, settings.home_currency,
                                first, last, stats)
+            rows += self._stock_rows(first, min(last, today))
             partition = f"{basis}.{first:%Y-%m}"
             results[partition] = store.write(
                 self.tenant_id, "general_ledger", to_table("general_ledger", rows),
@@ -276,15 +304,81 @@ class TallyConnector:
         return results
 
     def pull_general_ledger(self, store: SnapshotStore, start: date, end: date, basis: str = "Accrual",
-                            full_history: bool = False) -> dict:
-        """Ledger months ``start``..``end``, one Day Book request a month. With
+                            full_history: bool = False, today: date | None = None) -> dict:
+        """Ledger months ``start``..``end``, one voucher request a month. With
         ``full_history``, every month from the books' beginning is pulled."""
         _check_basis(basis)
         first = start
         books_from = self.company_settings().books_from
         if full_history and books_from and books_from < start:
             first = books_from
-        return self._pull_months(store, month_starts(first, end), end, basis)
+        return self._pull_months(store, month_starts(first, end), end, basis, today)
+
+    # -- stock --------------------------------------------------------------------------------
+
+    def _values_stock_items(self) -> bool:
+        """Whether stock comes from stock items: the company has some, and no ledger
+        under Stock-in-Hand (which is where a company not integrated with
+        inventory keeps its closing stock)."""
+        if self._stock_items is None:
+            if any(a.is_stock for a in self.chart().accounts.values()):
+                self._stock_items = False
+                self._note("Stock-in-Hand has ledgers, so stock is what was posted to them; stock items were not "
+                           "valued")
+            else:
+                try:
+                    self._stock_items = bool(self.client.collection("StockItem", ("Name",)))
+                except TallyResponseError as exc:
+                    self._stock_items = False
+                    self._note(f"Stock items could not be listed ({exc}); stock was not valued")
+        return self._stock_items
+
+    def _stock_total(self, from_date: date, to_date: date, tag: str) -> Decimal:
+        items = self.client.collection("StockItem", STOCK_VALUE_METHODS, from_date=from_date, to_date=to_date)
+        return sum((debit_positive(text(e, tag)) for e in items), ZERO)
+
+    def stock_value(self, day: date) -> Decimal:
+        """All stock at the end of ``day`` as TallyPrime values it, debit-positive.
+        A month end is read as the opening value of the next month, because
+        Educational mode ignores a period ending on the 30th (see the client's
+        docstring); another day is the closing value of a period ending that day."""
+        if day not in self._stock:
+            following = day + timedelta(days=1)
+            if following.day == 1:
+                self._stock[day] = self._stock_total(following, following, "OPENINGVALUE")
+            else:
+                self._stock[day] = self._stock_total(day.replace(day=1), day, "CLOSINGVALUE")
+        return self._stock[day]
+
+    def stock_opening(self) -> Decimal:
+        """The stock at the books' beginning (zero when stock is not valued from stock items)."""
+        books_from = self.company_settings().books_from
+        if books_from is None or not self._values_stock_items():
+            return ZERO
+        day = books_from - timedelta(days=1)
+        if day not in self._stock:
+            self._stock[day] = self._stock_total(books_from, books_from, "OPENINGVALUE")
+        return self._stock[day]
+
+    def _stock_rows(self, first: date, last: date) -> list[dict]:
+        """The change in stock from the day before ``first`` to ``last`` as ledger rows dated
+        ``last`` (see :func:`.reports.stock_ledger_rows`). For the current month ``last`` is
+        today, so a trial balance as of today has it."""
+        books_from = self.company_settings().books_from
+        if last < first or books_from is None or self._stock_failed or not self._values_stock_items():
+            return []
+        settings = self.company_settings()
+        try:
+            before = self.stock_opening() if first <= books_from else self.stock_value(first - timedelta(days=1))
+            change = self.stock_value(last) - before
+        except TallyResponseError as exc:
+            self._stock_failed = True
+            self._note(f"Stock values could not be read ({exc}); the ledger and reports have no stock")
+            return []
+        self._note("Stock is valued as TallyPrime values its stock items: each month's change is a Stock "
+                   "Valuation entry in the ledger, to Closing Stock (Current Assets) against Change in Stock "
+                   "(cost of goods sold)")
+        return stock_ledger_rows(self.tenant_id, settings.name, settings.home_currency, last, change, first)
 
     # -- balances and reports -----------------------------------------------------------------
 
@@ -297,13 +391,20 @@ class TallyConnector:
         return table.to_pylist()
 
     def _books(self, store: SnapshotStore, as_of: date) -> tuple[dict[str, Account], list, list[dict]]:
-        """Accounts, postings (openings and ledger) and the raw ledger entries."""
+        """Accounts, postings (openings with the opening stock, and the ledger) and the raw ledger entries."""
         accounts = dict(self.chart(as_of).accounts)
-        postings, difference = opening_postings(accounts, self.company_settings().books_from)
+        try:
+            stock_opening = ZERO if self._stock_failed else self.stock_opening()
+        except TallyResponseError as exc:
+            self._stock_failed, stock_opening = True, ZERO
+            self._note(f"Stock values could not be read ({exc}); the ledger and reports have no stock")
+        if self._stock_items:
+            accounts.update(stock_accounts())
+        postings, difference = opening_postings(accounts, self.company_settings().books_from, stock_opening)
         if difference is not None:
             accounts[difference.id] = difference
-            self._note("Tally's ledger opening balances do not net to zero; the difference is shown as "
-                       "'Difference in opening balances' (with inventory integrated, this includes opening stock)")
+            self._note("Tally's opening balances (with the opening stock) do not net to zero; the difference is "
+                       "shown as 'Difference in opening balances'")
         entries = self._ledger_entries(store)
         postings += [(e["account_id"], e["transaction_date"], e["net"]) for e in entries]
         return accounts, postings, entries
@@ -379,15 +480,14 @@ class TallyConnector:
     # -- the Connector interface --------------------------------------------------------
 
     def _fixed_notes(self) -> None:
-        self._note("Budgets, cost centres and Tally's own closing stock valuation were not pulled; the P&L shows "
-                   "gross profit before the change in stock")
+        self._note("Budgets and cost centres were not pulled")
 
     def pull_all(self, store: SnapshotStore, start: date, end: date, basis: str = "Accrual") -> dict:
         _check_basis(basis)
         settings = self.company_settings()
         today = min(end, date.today())
         master = self.pull_master_data(store, today)
-        ledger = self.pull_general_ledger(store, start, end, basis, full_history=True)
+        ledger = self.pull_general_ledger(store, start, end, basis, full_history=True, today=today)
         self._fixed_notes()
         return {
             "settings": settings,
@@ -408,7 +508,7 @@ class TallyConnector:
         settings = self.company_settings()
         master = self.pull_master_data(store, today)
         firsts = sorted({_month(m) for m in months})
-        ledger = self._pull_months(store, [m for m in firsts if m <= end], end, basis)
+        ledger = self._pull_months(store, [m for m in firsts if m <= end], end, basis, today)
         self._fixed_notes()
         return {
             "settings": settings,

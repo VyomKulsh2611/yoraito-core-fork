@@ -1,11 +1,15 @@
 """TallyPrime connector against a fake TallyPrime that answers XML in the shapes
-Tally's documentation shows (help.tallysolutions.com, checked 11 Nov 2026):
-collections as ``ENVELOPE/BODY/DATA/COLLECTION/<LEDGER NAME=.. RESERVEDNAME=..>``
-(Case Study I), vouchers in the import/export format (sample-xml page), errors
-as ``STATUS`` 0 with ``LINEERROR``."""
+Tally's documentation shows (help.tallysolutions.com, checked 11 Nov 2026) and
+TallyPrime 7.2 sent for a real company (17 Nov 2026): collections as
+``ENVELOPE/BODY/DATA/COLLECTION/<LEDGER NAME=.. RESERVEDNAME=..>`` (Case Study
+I) next to counts in ``BODY/DESC/CMPINFO``, vouchers in the import/export
+format (sample-xml page) from a ``Voucher`` collection narrowed by a ``$Date``
+filter, UTF-16 answers to UTF-16 requests, errors as ``STATUS`` 0 with
+``LINEERROR``."""
 
+import re
 import xml.etree.ElementTree as ET
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from xml.sax.saxutils import escape, quoteattr
 
@@ -49,6 +53,7 @@ GROUPS = [
     ("North Zone Debtors", "Sundry Debtors", "", {}),
     ("Office Costs", "Indirect Expenses", "", {}),
     ("Partner Funds", "", "", {"ISREVENUE": "No", "ISDEEMEDPOSITIVE": "No", "AFFECTSGROSSPROFIT": "No"}),
+    ("Stock-in-Hand", "Current Assets", "Stock-in-Hand", {}),
 ]
 
 # (name, parent, opening balance as Tally writes it: credit positive, GSTIN)
@@ -130,8 +135,27 @@ def counts(vch):
 
 
 def envelope(data, status="1"):
-    return (f"<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>{status}</STATUS></HEADER><BODY><DESC></DESC>"
+    # TallyPrime puts counts named after object types in DESC/CMPINFO; they are not objects.
+    return (f"<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>{status}</STATUS></HEADER><BODY><DESC><CMPINFO>"
+            f"<COMPANY>0</COMPANY><LEDGER>0</LEDGER><VOUCHER>0</VOUCHER></CMPINFO></DESC>"
             f"<DATA>{data}</DATA></BODY></ENVELOPE>")
+
+
+MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+                                      "Dec"), start=1)}
+FILTER = re.compile(r'^\$Date >= \$\$Date:"(\d+)-(\w+)-(\d{4})" AND \$Date < \$\$Date:"(\d+)-(\w+)-(\d{4})"$')
+
+
+def filter_bounds(formula):
+    """(lower, upper) as YYYYMMDD from the voucher filter the client sends."""
+    found = FILTER.match(formula or "")
+    assert found, formula
+    d1, m1, y1, d2, m2, y2 = found.groups()
+    return f"{y1}{MONTHS[m1]:02d}{int(d1):02d}", f"{y2}{MONTHS[m2]:02d}{int(d2):02d}"
+
+
+def day_before(yyyymmdd):
+    return f"{date(int(yyyymmdd[:4]), int(yyyymmdd[4:6]), int(yyyymmdd[6:])) - timedelta(days=1):%Y%m%d}"
 
 
 class FakeTally:
@@ -146,15 +170,27 @@ class FakeTally:
         self.open_companies = [COMPANY, "Sharma & Sons"]
         self.openings = {name: opening for name, _, opening, _ in LEDGERS}
         self.closing_override = {}
-        self.ignore_dates = False
+        self.ignore_dates = False     # answer voucher requests with every voucher, as if the filter did nothing
+        self.extra_vouchers = ""      # raw XML added to every voucher answer
+        self.extra_ledgers = []       # (name, parent, opening, GSTIN) after LEDGERS
+        self.stock = []               # (YYYYMMDD, value as Tally writes it): the stock from that day on
+        self.encodings = []           # each request's charset
+        self.filters = []             # each voucher request's (SVFROMDATE, SVTODATE, filter lower, filter upper)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        root = ET.fromstring(request.content)
+        charset = request.headers.get("content-type", "").rpartition("charset=")[2].lower()
+        self.encodings.append(charset)
+        self.reply_utf16 = charset == "utf-16"
+        root = ET.fromstring(request.content.decode("utf-16-le" if self.reply_utf16 else "utf-8"))
         kind = root.findtext("HEADER/TYPE").lower()
         static = {c.tag.upper(): (c.text or "").strip() for c in root.find("BODY/DESC/STATICVARIABLES")}
         what = root.findtext("BODY/DESC/TDL/TDLMESSAGE/COLLECTION/TYPE") if kind == "collection" \
             else root.findtext("HEADER/ID")
         self.requests.append((kind, what, static))
+        if what == "Voucher":
+            assert "*" not in root.findtext("BODY/DESC/TDL/TDLMESSAGE/COLLECTION/FETCH")
+            lower, upper = filter_bounds(root.findtext("BODY/DESC/TDL/TDLMESSAGE/SYSTEM"))
+            self.filters.append((static.get("SVFROMDATE"), static.get("SVTODATE"), lower, upper))
         if self.fail_next:
             failure = self.fail_next.pop(0)
             if isinstance(failure, Exception):
@@ -167,16 +203,27 @@ class FakeTally:
         if kind == "collection":
             return self.respond(envelope("<COLLECTION>" + getattr(self, f"objects_{what.lower()}")(static)
                                          + "</COLLECTION>"))
-        if kind == "data" and what == "DayBook":
-            start, end = ("0", "9") if self.ignore_dates else (static["SVFROMDATE"], static["SVTODATE"])
-            chosen = "".join(voucher_xml(i, vch) for i, vch in enumerate(VOUCHERS) if start <= vch["date"] <= end)
-            return self.respond(envelope(f'<TALLYMESSAGE xmlns:UDF="TallyUDF">{chosen}</TALLYMESSAGE>'))
         return self.respond(envelope("<LINEERROR>Unknown Request, cannot be processed</LINEERROR>", status="0"))
 
     def respond(self, body: str) -> httpx.Response:
         if self.encoding == "utf-16":
-            return httpx.Response(200, content=body.encode("utf-16"))
-        return httpx.Response(200, content=body.encode("utf-8"))
+            return httpx.Response(200, content=body.encode("utf-16"))  # with a byte-order mark
+        if self.reply_utf16:  # as TallyPrime 7.2 answers a UTF-16 request: UTF-16, no byte-order mark
+            return httpx.Response(200, content=body.encode("utf-16-le"))
+        return httpx.Response(200, content=body.encode("utf-8").replace("₹".encode("utf-8"), b"?"))
+
+    def objects_voucher(self, static):
+        lower, upper = self.filters[-1][2:]
+        chosen = "".join(voucher_xml(i, vch) for i, vch in enumerate(VOUCHERS)
+                         if self.ignore_dates or lower <= vch["date"] < upper)
+        return chosen + self.extra_vouchers
+
+    def stock_at(self, yyyymmdd):
+        value = "0.00"
+        for day, amount in self.stock:
+            if day <= yyyymmdd:
+                value = amount
+        return value
 
     def objects_company(self, static):
         out = []
@@ -185,7 +232,7 @@ class FakeTally:
             out.append(f'<COMPANY NAME={quoteattr(name)} RESERVEDNAME="">{guid}'
                        f'<BOOKSFROM TYPE="Date">20250401</BOOKSFROM>'
                        f'<STARTINGFROM TYPE="Date">{self.starting_from}</STARTINGFROM>'
-                       f'<BASECURRENCYSYMBOL TYPE="String">₹</BASECURRENCYSYMBOL></COMPANY>')
+                       f'<CURRENCYNAME TYPE="String">₹</CURRENCYNAME></COMPANY>')
         return "".join(out)
 
     def objects_currency(self, static):
@@ -203,8 +250,8 @@ class FakeTally:
     def objects_ledger(self, static):
         to = static.get("SVTODATE", "99991231")
         out = []
-        for name, parent, _, gstin in LEDGERS:
-            opening = self.openings[name]
+        for name, parent, opening, gstin in LEDGERS + self.extra_ledgers:
+            opening = self.openings.get(name, opening)
             closing = Decimal(opening or 0) + sum(
                 (Decimal(a) for vch in VOUCHERS if counts(vch) and vch["date"] <= to
                  for n, a, _ in vch["entries"] + vch["allocations"] if n == name), Decimal(0))
@@ -212,7 +259,7 @@ class FakeTally:
             reserved = "Profit &amp; Loss A/c" if name == "Profit & Loss A/c" else ""
             out.append(f"<LEDGER NAME={quoteattr(name)} RESERVEDNAME=\"{reserved}\">"
                        f"<PARENT TYPE=\"String\">{escape(parent)}</PARENT>"
-                       f"<GUID TYPE=\"String\">{LEDGER_GUID[name]}</GUID>"
+                       f"<GUID TYPE=\"String\">{LEDGER_GUID.get(name, f'{GUID}-x{len(out):04d}')}</GUID>"
                        f"<OPENINGBALANCE TYPE=\"Amount\">{opening}</OPENINGBALANCE>"
                        f"<CLOSINGBALANCE TYPE=\"Amount\">{closing}</CLOSINGBALANCE>"
                        + (f"<PARTYGSTIN TYPE=\"String\">{gstin}</PARTYGSTIN>" if gstin else "")
@@ -225,11 +272,16 @@ class FakeTally:
                        f"</VOUCHERTYPE>" for n, p, r in VOUCHER_TYPES)
 
     def objects_stockitem(self, static):
+        values = ""
+        if self.stock and "SVFROMDATE" in static:  # the stock's value: before the period, and at its end
+            values = (f'<OPENINGVALUE TYPE="Amount">{self.stock_at(day_before(static["SVFROMDATE"]))}</OPENINGVALUE>'
+                      f'<CLOSINGVALUE TYPE="Amount">{self.stock_at(static["SVTODATE"])}</CLOSINGVALUE>')
         return (f'<STOCKITEM NAME="Widget" RESERVEDNAME=""><PARENT/><GUID>{GUID}-s0001</GUID>'
-                f"<BASEUNITS>nos</BASEUNITS></STOCKITEM>")
+                f"<BASEUNITS>nos</BASEUNITS>{values}</STOCKITEM>")
 
-    def day_books(self):
-        return [(s["SVFROMDATE"], s["SVTODATE"]) for kind, what, s in self.requests if what == "DayBook"]
+    def stock_requests(self):
+        return [(s["SVFROMDATE"], s["SVTODATE"]) for kind, what, s in self.requests
+                if what == "StockItem" and "SVFROMDATE" in s]
 
 
 @pytest.fixture
@@ -266,12 +318,37 @@ def cell(store, report, label, column):
 # -- client -----------------------------------------------------------------------------------
 
 
-def test_requests_select_the_company_and_send_dates_as_yyyymmdd(fake, client):
-    client.day_book(date(2026, 9, 1), date(2026, 9, 30))
+def test_vouchers_come_from_a_collection_filtered_by_whole_months(fake, client):
+    found = client.vouchers(date(2026, 9, 1), date(2026, 9, 30), period_start=date(2025, 4, 1))
     kind, what, static = fake.requests[-1]
-    assert (kind, what) == ("data", "DayBook")
+    assert (kind, what) == ("collection", "Voucher")
     assert static["SVCURRENTCOMPANY"] == COMPANY
-    assert (static["SVFROMDATE"], static["SVTODATE"]) == ("20260901", "20260930")
+    # The period runs from the books' beginning; the filter picks the month with 1sts of a month only,
+    # the days TallyPrime's Educational mode accepts.
+    assert fake.filters[-1] == ("20250401", "20260930", "20260901", "20261001")
+    assert [v.findtext("VOUCHERNUMBER") for v in found] == ["GS-1"]
+
+
+def test_vouchers_for_part_of_a_month_are_trimmed_by_the_client(fake, client):
+    found = client.vouchers(date(2026, 10, 1), date(2026, 10, 20), period_start=date(2025, 4, 15))
+    assert fake.filters[-1] == ("20250401", "20261031", "20261001", "20261101")
+    assert [v.findtext("VOUCHERNUMBER") for v in found] == ["PU-1", "P-2"]
+
+
+def test_requests_are_utf16_so_names_outside_ascii_survive(fake, connector):
+    fake.extra_ledgers = [("Café ₹ Advances", "Current Assets", "", None)]
+    assert connector.chart(AS_OF).get("Café ₹ Advances").name == "Café ₹ Advances"
+    assert set(fake.encodings) == {"utf-16"}
+
+
+def test_a_utf8_answer_loses_the_rupee_sign(fake):
+    """What TallyPrime does with a UTF-8 request, and why the client sends UTF-16."""
+    raw = httpx.Client(transport=httpx.MockTransport(fake)).post(
+        "http://localhost:9000", headers={"Content-Type": "text/xml;charset=utf-8"},
+        content=b'<ENVELOPE><HEADER><TYPE>Collection</TYPE></HEADER><BODY><DESC><STATICVARIABLES>'
+                b'<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT></STATICVARIABLES><TDL><TDLMESSAGE>'
+                b'<COLLECTION><TYPE>Company</TYPE></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>')
+    assert b"<CURRENCYNAME TYPE=\"String\">?</CURRENCYNAME>" in raw.content
 
 
 def test_tally_not_running():
@@ -354,6 +431,7 @@ def test_company_settings_and_financial_year(connector):
     settings = connector.company_settings()
     assert isinstance(settings, CompanySettings)
     assert settings.name == COMPANY and settings.home_currency == "INR" and settings.multicurrency is False
+    assert not any("ISO code" in n for n in connector.notes)  # CURRENCYNAME ₹ arrived intact
     assert settings.fiscal_year_start_month == 4
     assert settings.books_from == date(2025, 4, 1) and settings.financial_year_from == date(2025, 4, 1)
     assert settings.company_guid == GUID
@@ -461,7 +539,7 @@ def test_general_ledger_signs_and_skipped_vouchers(fake, connector, store):
     result = connector.pull_all(store, date(2026, 4, 1), AS_OF)
     assert "Accrual.2025-04" in result["general_ledger"]  # full history from the books' beginning
     assert "Accrual.2026-11" not in result["general_ledger"]
-    assert len(fake.day_books()) == 19  # one request a month, April 2025 to October 2026
+    assert len(fake.filters) == 19  # one request a month, April 2025 to October 2026
     lines = rows(store, "SELECT * FROM general_ledger ORDER BY transaction_date, line_item_id")
     assert len(lines) == 18
     assert sum(r["debit"] for r in lines) == sum(r["credit"] for r in lines) == Decimal(87800)
@@ -486,14 +564,16 @@ def test_general_ledger_signs_and_skipped_vouchers(fake, connector, store):
     notes = " | ".join(result["notes"])
     assert "1 cancelled" in notes and "1 optional" in notes and "1 Sales Order" in notes
     assert "2 ledger entries were keyed on the opposite side" in notes
+    assert "no date" not in notes  # CMPINFO's <VOUCHER>0</VOUCHER> count is not a voucher
 
 
-def test_vouchers_outside_the_requested_month_are_left_out_and_noted(fake, connector, store):
-    fake.ignore_dates = True  # as if Tally answered every Day Book request with all vouchers
+def test_vouchers_outside_the_requested_month_are_left_out(fake, connector, store):
+    fake.ignore_dates = True  # as if TallyPrime ignored the filter and sent every voucher each time
+    fake.extra_vouchers = "<VOUCHER><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME></VOUCHER>"  # and one without a date
     result = connector.pull_all(store, date(2026, 4, 1), AS_OF)
     lines = rows(store, "SELECT debit FROM general_ledger")
     assert len(lines) == 18 and sum(r["debit"] for r in lines) == Decimal(87800)  # each voucher once, in its month
-    assert any("outside the requested month" in n for n in result["notes"])
+    assert any("19 vouchers dated outside the requested month or with no date" in n for n in result["notes"])
 
 
 def test_trial_balance_balances_with_earlier_years_in_retained_earnings(connector, store):
@@ -560,6 +640,74 @@ def test_balance_sheet_by_month_balances(connector, store):
             cell(store, "BalanceSheet", "Total Liabilities and Equity", month)
 
 
+def test_stock_is_valued_as_tallyprime_values_its_stock_items(fake, connector, store):
+    # 5,000 of opening stock, balanced by capital; down to 3,000 after the sale of 5 Sep, up to 11,000 after the
+    # purchase of 2 Oct (Tally writes debit values negative).
+    fake.openings["Capital"] = "155000.00"
+    fake.stock = [("20250331", "-5000.00"), ("20260905", "-3000.00"), ("20261002", "-11000.00")]
+    result = connector.pull_all(store, date(2026, 4, 1), AS_OF)
+
+    tb = {r["account_name"]: r for r in rows(store, "SELECT * FROM trial_balance")}
+    assert tb["Closing Stock"]["debit"] == 11000 and tb["Closing Stock"]["classification"] == "Asset"
+    assert tb["Change in Stock"]["credit"] == 6000  # this financial year: 5,000 on 31 Mar to 11,000
+    assert "Difference in opening balances" not in tb  # the opening stock balances the openings
+    assert sum(r["debit"] for r in tb.values()) == sum(r["credit"] for r in tb.values())
+
+    assert cell(store, "BalanceSheet", "Closing Stock", "Apr 2026") == 5000
+    assert cell(store, "BalanceSheet", "Closing Stock", "Sep 2026") == 3000
+    assert cell(store, "BalanceSheet", "Closing Stock", "Oct 2026") == 11000
+    assert cell(store, "BalanceSheet", "Total Assets", "Oct 2026") == 212800 + 11000
+    for month in ("Apr 2026", "Sep 2026", "Oct 2026"):
+        assert cell(store, "BalanceSheet", "Total Assets", month) == \
+            cell(store, "BalanceSheet", "Total Liabilities and Equity", month)
+    assert cell(store, "ProfitAndLoss", "Change in Stock", "Sep 2026") == 2000
+    assert cell(store, "ProfitAndLoss", "Change in Stock", "Oct 2026") == -8000
+    assert cell(store, "ProfitAndLoss", "Net Income", "Total") == 11400 + 6000
+    path = rows(store, "SELECT DISTINCT row_path FROM report_cells WHERE report_name = 'ProfitAndLoss' "
+                       "AND row_label = 'Change in Stock'")
+    assert path == [{"row_path": "Cost of Goods Sold"}]
+    # Each month's change is in the ledger, so the ledger adds up to the trial balance.
+    stock = rows(store, "SELECT transaction_date, account_name, debit, credit, account_type, account_classification "
+                        "FROM general_ledger WHERE transaction_type = 'Stock Valuation' ORDER BY transaction_date, "
+                        "line_item_id")
+    assert [(r["transaction_date"], r["account_name"], r["debit"], r["credit"]) for r in stock] == [
+        (date(2026, 9, 30), "Closing Stock", 0, 2000), (date(2026, 9, 30), "Change in Stock", 2000, 0),
+        (date(2026, 10, 31), "Closing Stock", 8000, 0), (date(2026, 10, 31), "Change in Stock", 0, 8000)]
+    assert (stock[0]["account_type"], stock[1]["account_classification"]) == ("Current Assets", "Expense")
+    # A month end is read as the next month's opening, a day Educational mode accepts; each day once.
+    assert ("20261001", "20261001") in fake.stock_requests()
+    assert len(fake.stock_requests()) == len(set(fake.stock_requests())) == 20  # opening, then 19 month ends
+    assert any("Stock is valued as TallyPrime values" in n for n in result["notes"])
+
+
+def test_the_current_months_stock_is_dated_today(fake, connector, store):
+    """The sync loop pulls up to the end of the current month; its stock entry is valued and dated today,
+    so the trial balance as of today has it."""
+    fake.openings["Capital"] = "155000.00"
+    fake.stock = [("20250331", "-5000.00"), ("20260905", "-3000.00"), ("20261002", "-11000.00")]
+    connector.pull_all(store, date(2026, 4, 1), AS_OF)
+    today = date(2026, 10, 20)
+    connector.pull_recent(store, ["2026-10"], date(2026, 4, 1), AS_OF, today)
+    october = rows(store, "SELECT transaction_date, debit FROM general_ledger WHERE transaction_type = "
+                          "'Stock Valuation' AND account_name = 'Closing Stock' AND transaction_date > ?",
+                   [date(2026, 9, 30)])
+    assert october == [{"transaction_date": today, "debit": 8000}]
+    assert ("20261001", "20261020") in fake.stock_requests()  # the closing value of 1 to 20 October
+    tb = {r["account_name"]: r for r in rows(store, "SELECT * FROM trial_balance")}
+    assert tb["Closing Stock"]["as_of"] == today and tb["Closing Stock"]["debit"] == 11000
+
+
+def test_stock_in_hand_ledgers_mean_stock_items_are_not_valued(fake, connector, store):
+    fake.stock = [("20250331", "-5000.00")]
+    fake.extra_ledgers = [("Closing Stock (books)", "Stock-in-Hand", "-5000.00", None)]
+    fake.openings["Capital"] = "155000.00"
+    result = connector.pull_all(store, date(2026, 4, 1), AS_OF)
+    names = {r["account_name"] for r in rows(store, "SELECT account_name FROM trial_balance")}
+    assert "Closing Stock (books)" in names and "Closing Stock" not in names and "Change in Stock" not in names
+    assert fake.stock_requests() == []
+    assert any("Stock-in-Hand has ledgers" in n for n in result["notes"])
+
+
 def test_aging_from_party_balances(connector, store):
     result = connector.pull_all(store, date(2026, 4, 1), AS_OF)
     assert cell(store, "AgedReceivables", "Acme Retail", "31 - 60") == 23600  # GS-1, 56 days old
@@ -587,8 +735,9 @@ def test_open_items_are_first_in_first_out():
 def test_pull_recent_reads_only_the_requested_months(fake, connector, store):
     connector.pull_all(store, date(2026, 4, 1), AS_OF)
     fake.requests.clear()
+    fake.filters.clear()
     result = connector.pull_recent(store, ["2026-10", "2026-09", "2026-10"], date(2026, 4, 1), AS_OF, AS_OF)
-    assert fake.day_books() == [("20260901", "20260930"), ("20261001", "20261031")]
+    assert [f[2:] for f in fake.filters] == [("20260901", "20261001"), ("20261001", "20261101")]
     assert set(result["general_ledger"]) == {"Accrual.2026-09", "Accrual.2026-10"}
     assert cell(store, "BalanceSheet", "Total Assets", "Oct 2026") == 212800  # older months still stored
     assert cell(store, "AgedReceivables", "Acme Retail", "31 - 60") == 23600

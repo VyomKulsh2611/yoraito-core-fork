@@ -26,21 +26,45 @@ Facts from Tally's documentation (help.tallysolutions.com, checked 11 Nov 2026):
   after the object type, e.g. ``<LEDGER NAME=".." RESERVEDNAME="">
   <OPENINGBALANCE TYPE="Amount">5000.00</OPENINGBALANCE>``
   (Case Study I, https://help.tallysolutions.com/article/DeveloperReference/integration-capabilities/case_study_1.htm).
-* Vouchers for a period: export the report ``DayBook`` with ``SVFROMDATE`` and
-  ``SVTODATE`` (https://help.tallysolutions.com/sample-xml/, "Gathering data").
-  The page shows the request, not the response; it says exported vouchers use
-  the same tags as the import format (``VOUCHER``, ``DATE``,
-  ``VOUCHERTYPENAME``, ``ALLLEDGERENTRIES.LIST``, ...), so the parser looks for
-  ``VOUCHER`` elements wherever they sit in the response.
+* Exported vouchers use the same tags as the import format (``VOUCHER``,
+  ``DATE``, ``VOUCHERTYPENAME``, ``ALLLEDGERENTRIES.LIST``, ...)
+  (https://help.tallysolutions.com/sample-xml/).
 * Errors come back as ``STATUS`` 0 with the reason in ``LINEERROR`` or as the
   text of ``DATA`` (sample-xml, "Examples of few possible errors").
 
+Seen on TallyPrime 7.2 with a real company (17 Nov 2026), where it differs
+from or goes beyond the documentation:
+
+* Encoding: a UTF-8 request gets a UTF-8 response in which every character
+  outside ASCII is replaced by ``?`` (the company's currency ``₹`` comes back as
+  ``?``, and so would names in Hindi or with accents). A UTF-16 request gets a
+  UTF-16 response (no byte-order mark) with the characters intact, so this
+  client sends UTF-16.
+* Vouchers: the ``DayBook`` report, which the sample-xml page uses for
+  "Gathering data", ignores ``SVFROMDATE`` and ``SVTODATE`` in any date format
+  and returns the vouchers of TallyPrime's current date. A ``Voucher``
+  collection holds the vouchers of the period, and a TDL ``FILTER`` on ``$Date``
+  narrows it (in that formula ``>=`` and ``<`` work; ``<=`` and ``NOT`` matched no
+  voucher at all, so they are not used).
+* Educational mode, which TallyPrime runs in without a licence, accepts only
+  the 1st, 2nd and 31st of a month: another day in ``SVFROMDATE`` or
+  ``SVTODATE`` is ignored (a period from 3 June returned the current financial
+  year; one to 30 April ran to the end of the data), and a date literal for
+  another day in a formula matches nothing. So :meth:`TallyClient.vouchers`
+  asks for whole months, from the 1st of the month to the 1st of the next, over
+  a period that starts on the 1st of the books' first month, and keeps the
+  requested dates itself. That is also right with a licence.
+* Collection responses carry ``BODY/DESC/CMPINFO`` with counts named after
+  object types (``<VOUCHER>0</VOUCHER>``, ``<LEDGER>0</LEDGER>``), so objects are
+  read from ``COLLECTION``'s children, never by searching the whole response.
+* The company's base currency symbol is its ``CurrencyName`` (``₹``);
+  ``BaseCurrencySymbol`` is not returned.
+* Dates: ``SVFROMDATE`` and ``SVTODATE`` are sent as ``YYYYMMDD`` with
+  ``TYPE="Date"``, which the ledger closing balances follow. Date literals in
+  TDL formulae are written ``1-Apr-2025``.
+
 Where the documentation is unclear:
 
-* Date format: the variables table on the sample-xml page says ``SVFROMDATE``
-  and ``SVTODATE`` take a "Uni date" ``YYYYMMDD``; the request samples on the
-  same page send ``1-Apr-2016``. This client sends ``YYYYMMDD`` (the format of
-  every date Tally exports and imports) with ``TYPE="Date"``.
 * The answer when ``SVCURRENTCOMPANY`` names a company that is not open is
   not documented. The connector lists the open companies first and stops with
   :class:`TallyCompanyNotOpen` instead of relying on that message; a
@@ -48,12 +72,16 @@ Where the documentation is unclear:
 
 Not documented, handled defensively: Tally can emit character references XML
 1.0 forbids (``&#4;``) and control characters, which are stripped before
-parsing; a response with a UTF-16 byte-order mark is decoded as UTF-16;
+parsing; UTF-16 responses are recognised with or without a byte-order mark;
 namespace prefixes such as ``UDF:`` are flattened so an undeclared prefix
 cannot break parsing.
 
 Tally serves one request at a time, so this client sends requests one after
-another (a lock), and the connector asks for vouchers a month at a time.
+another (a lock), and the connector asks for vouchers a month at a time. A
+request that asks for too much keeps TallyPrime busy long after the client has
+given up (an unfiltered export of every voucher with every field ran for 45
+minutes and 4 GB before TallyPrime was closed), so every export names the
+fields it needs.
 """
 
 from __future__ import annotations
@@ -64,7 +92,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
-from datetime import date
+from datetime import date, timedelta
 from xml.sax.saxutils import escape, quoteattr
 
 import httpx
@@ -197,23 +225,60 @@ def collection_request(name: str, object_type: str, methods: Iterable[str], comp
     )
 
 
-def report_request(report: str, company: str | None = None, from_date: date | None = None,
-                   to_date: date | None = None, extra: dict[str, str] | None = None) -> str:
-    """Export of one of Tally's own reports (``TYPE`` Data, ``ID`` the report name)."""
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+# What the connector reads from a voucher (see vouchers.py). Named, never "*": TallyPrime builds the
+# whole answer before sending it, and every field of every voucher is far more than it can manage.
+VOUCHER_FIELDS = (
+    "Date", "VoucherTypeName", "VoucherNumber", "Narration", "GUID", "MasterID", "PartyLedgerName",
+    "IsCancelled", "IsOptional", "IsDeleted", "IsInvoice",
+    "AllLedgerEntries.LedgerName", "AllLedgerEntries.Amount", "AllLedgerEntries.IsDeemedPositive",
+    "AllInventoryEntries.AccountingAllocations.LedgerName", "AllInventoryEntries.AccountingAllocations.Amount",
+    "AllInventoryEntries.AccountingAllocations.IsDeemedPositive",
+)
+
+
+def tdl_date(day: date) -> str:
+    """A date literal for a TDL formula: ``$$Date:"1-Apr-2025"``."""
+    return f'$$Date:"{day.day}-{_MONTHS[day.month - 1]}-{day.year}"'
+
+
+def _first_of_month(day: date) -> date:
+    return day.replace(day=1)
+
+
+def _first_of_next_month(day: date) -> date:
+    return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+
+
+def voucher_request(company: str, period_start: date, start: date, end: date,
+                    fields: Iterable[str] = VOUCHER_FIELDS) -> str:
+    """The vouchers of the whole months ``start``..``end`` fall in: a ``Voucher``
+    collection over the period from the 1st of ``period_start``'s month (the
+    books' beginning), narrowed by a TDL filter whose dates are all 1sts of a
+    month. See the module docstring for why."""
+    lower, upper = _first_of_month(start), _first_of_next_month(end)
+    formula = f"$Date >= {tdl_date(lower)} AND $Date < {tdl_date(upper)}"
+    period = _first_of_month(min(period_start, start))
+    name = "Yoraito Vouchers"
     return (
-        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Data</TYPE>"
-        f"<ID>{escape(report)}</ID></HEADER><BODY><DESC>{_static_variables(company, from_date, to_date, extra)}"
-        "</DESC></BODY></ENVELOPE>"
+        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE>"
+        f"<ID>{name}</ID></HEADER><BODY><DESC>{_static_variables(company, period, upper - timedelta(days=1))}"
+        f"<TDL><TDLMESSAGE><COLLECTION NAME=\"{name}\" ISINITIALIZE=\"Yes\"><TYPE>Voucher</TYPE>"
+        f"<FETCH>{escape(','.join(fields))}</FETCH><FILTER>YoraitoInPeriod</FILTER></COLLECTION>"
+        f"<SYSTEM TYPE=\"Formulae\" NAME=\"YoraitoInPeriod\">{escape(formula)}</SYSTEM>"
+        "</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"
     )
 
 
 def collection_objects(root: ET.Element, object_type: str) -> list[ET.Element]:
-    """The objects of an exported collection: the children of ``COLLECTION``,
-    or, if Tally wrapped them differently, every element named after the type."""
+    """The objects of an exported collection: the children of ``COLLECTION``, or,
+    if Tally wrapped them differently, the elements named after the type that are
+    objects (with attributes or children), not the counts in ``DESC/CMPINFO``."""
     collection = root.find(".//COLLECTION")
     if collection is not None:
-        return list(collection)
-    return list(root.iter(object_type.upper()))
+        return [e for e in collection if e.tag.upper() == object_type.upper()]
+    return [e for e in root.iter(object_type.upper()) if e.attrib or len(e)]
 
 
 class TallyClient:
@@ -252,8 +317,9 @@ class TallyClient:
                 if wait > 0:
                     self.sleep(wait)
             try:
-                response = self.http.post(self.base_url, content=body.encode("utf-8"), timeout=self.timeout,
-                                          headers={"Content-Type": "text/xml;charset=utf-8"})
+                # UTF-16: TallyPrime answers a UTF-8 request with "?" for every character outside ASCII.
+                response = self.http.post(self.base_url, content=body.encode("utf-16-le"), timeout=self.timeout,
+                                          headers={"Content-Type": "text/xml;charset=utf-16"})
             except httpx.TimeoutException as exc:
                 raise TallyUnavailable(
                     f"TallyPrime at {self.base_url} did not answer within {self.timeout:g} seconds. It answers one "
@@ -278,7 +344,7 @@ class TallyClient:
     def companies(self) -> list[ET.Element]:
         """The companies open (loaded) in TallyPrime."""
         root = self.post(collection_request("Yoraito Companies", "Company",
-                                            ("Name", "GUID", "BooksFrom", "StartingFrom", "BaseCurrencySymbol")))
+                                            ("Name", "GUID", "BooksFrom", "StartingFrom", "CurrencyName")))
         return collection_objects(root, "Company")
 
     def collection(self, object_type: str, methods: Iterable[str], from_date: date | None = None,
@@ -287,7 +353,15 @@ class TallyClient:
         body = collection_request(f"Yoraito {object_type}", object_type, methods, self.company, from_date, to_date)
         return collection_objects(self.post(body, self.company), object_type)
 
-    def day_book(self, start: date, end: date) -> list[ET.Element]:
-        """The vouchers dated ``start``..``end`` (Tally's Day Book report)."""
-        root = self.post(report_request("DayBook", self.company, start, end), self.company)
-        return list(root.iter("VOUCHER"))
+    def vouchers(self, start: date, end: date, period_start: date | None = None) -> list[ET.Element]:
+        """The vouchers dated ``start``..``end``, and vouchers without a readable date
+        (for the caller to count). ``period_start``: the books' beginning (see
+        :func:`voucher_request`); without it, ``start``."""
+        body = voucher_request(self.company, period_start or start, start, end)
+        found = collection_objects(self.post(body, self.company), "Voucher")
+        return [v for v in found if not _dated_outside(v, start, end)]
+
+
+def _dated_outside(voucher: ET.Element, start: date, end: date) -> bool:
+    raw = (voucher.findtext("DATE") or "").strip()
+    return bool(re.fullmatch(r"\d{8}", raw)) and not tally_date(start) <= raw <= tally_date(end)
