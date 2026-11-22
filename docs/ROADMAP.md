@@ -79,13 +79,14 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 
 - [ ] `matching[pandas]`: the six strategies from `advanced_matching_engine.py` (1,074), plus
       `match_verdict.py` and `reconciliation_analyzer.py`.
-- [ ] `consolidation`: mapping resolver precedence from `accountMappingResolverPure.ts` (84),
-      approval staleness, scaled `bigint` balances from `ledgerCurrencyBalancePure.ts` (160), and
-      `fx_rate_lookup.py` (44) behind a provider interface.
-- [ ] `audit`: silent-zero rows from `output_guard.py`, period-bound SQL from `sql_cache_guard.py`.
-- [ ] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
+- [x] `consolidation` part one: mapping precedence, currency balances, FX rates.
+- [ ] `consolidation` part two: approval staleness from `consolidationApproval*`, and a rate provider
+      interface behind `fx_rate_lookup.py`.
+- [x] `sqlguard`: read-only and period-bound SQL checks.
+- [ ] `audit`: silent-zero rows from `output_guard.py`.
+- [x] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
       `bank_statement_parser.py` (700), PDF and spreadsheet contexts.
-- [ ] `excel` extra: workbook generation from `excel_formula_builder.py` (503), literal-cell helper.
+- [x] `excel` extra: workbook generation from `excel_formula_builder.py` (503), literal-cell helper.
 - [ ] `period`: holiday sets per country, close calendars from `closeCalendarPure.ts`.
 
 ## Next: evidence and sign-off

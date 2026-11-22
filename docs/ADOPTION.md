@@ -45,6 +45,12 @@ Taken from the last real commit on each repository, not the docs commit.
 | `yoraito_core.agent` | Tool-calling loop with events, skills, budgets and stop conditions |
 | `yoraito_core.runlog` | Redacted JSONL run log with rotation |
 | `yoraito_core.eval` | Record, replay and grade calls |
+| `yoraito_core.currency` | ISO codes, scaled integers, balance aggregation |
+| `yoraito_core.fx` | Dated rates, inverse rates, translation |
+| `yoraito_core.mapping` | Layered mapping and deterministic suggestions |
+| `yoraito_core.sqlguard` | Read-only and period-bound SQL checks |
+| `yoraito_core.files` (extra) | CSV, XLSX and PDF reading |
+| `yoraito_core.excel` (extra) | Workbook writing |
 
 ### Evidence
 

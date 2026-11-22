@@ -22,6 +22,10 @@ dependencies = [
 exchange = ["uvicorn>=0.30"]
 # MCP servers (yoraito_core.mcp.create_server / audited); the official MCP Python SDK, MIT.
 mcp = ["mcp>=2.3,<3"]
+# Table and PDF reading (yoraito_core.files).
+files = ["openpyxl>=3.1", "pypdf>=4.0"]
+# Workbook writing (yoraito_core.excel).
+excel = ["openpyxl>=3.1"]
 
 [project.scripts]
 # TallyPrime as MCP tools over stdio (needs the mcp extra). YoraitoWork starts it for connector.tally.*.

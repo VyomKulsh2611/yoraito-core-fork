@@ -125,6 +125,12 @@ Three primitives every tool was reimplementing:
 - **`yoraito_core.agent`**: a tool-calling loop with events, a skill step, budgets and a stop condition.
 - **`yoraito_core.runlog`**: a redacted JSONL run log with rotation and a digest.
 - **`yoraito_core.eval`**: record, replay and grade model and tool calls.
+- **`yoraito_core.currency`**: ISO codes, scaled integers, balance aggregation.
+- **`yoraito_core.fx`**: dated rates, direct and inverse, translation.
+- **`yoraito_core.mapping`**: layered account mapping with deterministic suggestions.
+- **`yoraito_core.sqlguard`**: one statement, SELECT or WITH, period-bound checks.
+- **`yoraito_core.files`** (extra): CSV, XLSX and PDF reading, CSV writing.
+- **`yoraito_core.excel`** (extra): workbook building with a frozen header and autofilter.
 
 The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
 The full roadmap, including open-source components and the separate UI package, is in
