@@ -17,6 +17,9 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install build
       - run: python -m build
+      - uses: sigstore/gh-action-sigstore-python@v3
+        with:
+          inputs: ./dist/*.whl ./dist/*.tar.gz
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true
