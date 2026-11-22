@@ -118,6 +118,13 @@ Three primitives every tool was reimplementing:
   a confusable-skill warning.
 - **`yoraito_core.tools`**: a tool registry with JSON schemas, validation, side-effect gating and an
   audited invocation path.
+- **`yoraito_core.llm`**: one client for OpenAI-compatible endpoints and Anthropic, with retries,
+  a circuit breaker, tool calling, JSON mode, usage and cost.
+- **`yoraito_core.aiboundary`**: provider and model allowlists, token and spend ceilings, redaction.
+- **`yoraito_core.prompts`**: versioned templates, a strict renderer and a redacted prompt log.
+- **`yoraito_core.agent`**: a tool-calling loop with events, a skill step, budgets and a stop condition.
+- **`yoraito_core.runlog`**: a redacted JSONL run log with rotation and a digest.
+- **`yoraito_core.eval`**: record, replay and grade model and tool calls.
 
 The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
 The full roadmap, including open-source components and the separate UI package, is in

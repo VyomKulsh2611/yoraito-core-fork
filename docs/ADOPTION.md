@@ -39,6 +39,12 @@ Taken from the last real commit on each repository, not the docs commit.
 | `yoraito_core.netguard` | URL and address checks for connectors, webhooks and the local API |
 | `yoraito_core.skills` | Skill manifests, loader and explainable selector |
 | `yoraito_core.tools` | Tool registry, JSON schemas, validation and audited invocation |
+| `yoraito_core.llm` | OpenAI-compatible and Anthropic client, retries, tools, JSON, usage and cost |
+| `yoraito_core.aiboundary` | Allowlists, token and spend ceilings, redaction |
+| `yoraito_core.prompts` | Versioned templates and a redacted prompt log |
+| `yoraito_core.agent` | Tool-calling loop with events, skills, budgets and stop conditions |
+| `yoraito_core.runlog` | Redacted JSONL run log with rotation |
+| `yoraito_core.eval` | Record, replay and grade calls |
 
 ### Evidence
 
@@ -134,6 +140,19 @@ registry.invoke("pull", {"company": "demo"})
 ```
 
 Use the registry for the MCP server and for direct calls, so there is one schema and one audit path.
+
+### The AI runtime
+
+```python
+from yoraito_core.agent import Agent
+from yoraito_core.llm import LLM
+from yoraito_core.aiboundary import Boundary, Policy
+
+llm = LLM.from_env(boundary=Boundary(Policy(max_cost_usd=0.50)))
+agent = Agent(llm.as_chat(), registry, skills=index, max_steps=8)
+result = agent.run("Match the bank statement and list exceptions")
+result.answer, result.events, result.stopped
+```
 
 ### Audit
 

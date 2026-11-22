@@ -49,19 +49,19 @@ Do not put the UI in core. Do not put core in the UI.
 
 ## Next: the AI runtime
 
-- [ ] `llm`: provider-agnostic client. OpenAI-compatible, Anthropic, Ollama. Retries, timeouts,
+- [x] `llm`: provider-agnostic client. OpenAI-compatible, Anthropic, Ollama. Retries, timeouts,
       per-provider circuit breaker, tool calling, JSON mode, usage and cost. Extra: `llm`.
       Source: `agents/src/config/llm_config.py`, `services/model_router.py`, `model_resolver.py`,
       `provider_registry.py`, `llm_cost_context.py`.
-- [ ] `prompts`: versioned templates, render, hash, redacted prompt log. Source:
+- [x] `prompts`: versioned templates, render, hash, redacted prompt log. Source:
       `common/prompts/*`, `prompt_template_loader.py`, `model_prompt_log.py`.
-- [ ] `agent`: a small tool-calling loop. Messages, max steps, spend budget, stop conditions,
+- [x] `agent`: a small tool-calling loop. Messages, max steps, spend budget, stop conditions,
       streaming events, trace and audit hooks. The chat orchestrator's reusable half.
-- [ ] `aiboundary`: provider allowlist, budget, max tokens, redaction hook, audited call wrapper,
+- [x] `aiboundary`: provider allowlist, budget, max tokens, redaction hook, audited call wrapper,
       refusal types. Source: the vendor-neutral parts of `ai_governance.py` and `llm_egress_guard.py`.
-- [ ] `runlog`: JSONL event sink, redaction, digest, rotation, optional upload. Source:
+- [x] `runlog`: JSONL event sink, redaction, digest, rotation, optional upload. Source:
       `runlog_core.py`, `runlog_redact.py`, `runlog_digest.py`, `runlog_retention.py`.
-- [ ] `eval`: record and replay model and tool calls, grade outputs. Test-only extra. Source:
+- [x] `eval`: record and replay model and tool calls, grade outputs. Test-only extra. Source:
       the record/replay parts of `agents/src/eval`.
 
 ### Chat: split, do not move
