@@ -79,10 +79,11 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 
 - [x] `matching`: exact, amount/date, fuzzy, split, plus opt-in date-variance and composite passes,
       and `matching_table` for rows or a pandas DataFrame via `to_dict("records")`.
-- [ ] `matching`: `match_verdict.py` and `reconciliation_analyzer.py`.
+- [x] `matching_verdict`: one-sided match detection.
+- [ ] `matching`: `reconciliation_analyzer.py`.
 - [x] `consolidation` part one: mapping precedence, currency balances, FX rates.
 - [x] `fx`: rate provider interface.
-- [ ] `consolidation`: approval staleness from `consolidationApproval*`.
+- [x] `staleness`: approved set fingerprints and comparison, from `consolidationApproval*`.
 - [x] `sqlguard`: read-only and period-bound SQL checks.
 - [x] `audit`: silent-zero rows from `output_guard.py`.
 - [x] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
@@ -97,8 +98,9 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 - [ ] Close package index and archive rules from `closeAuditPackagePure.ts` (238) and
       `closeAuditPackageZip*`.
 - [x] Sign-off override with a reason and a manager role.
-- [ ] Certification gate and reopen rules from `approvalSeparation.ts` (138),
-      `approvalsQueuePure.ts`, `closeCertificationPolicy.ts`.
+- [x] Certification gate across required stages, with reopen on change.
+- [ ] Remaining policy rules from `approvalSeparation.ts` (138) and `approvalsQueuePure.ts`.
+      The core rules are in `signoff`; the product permission model stays in the product.
 - [ ] `signoff`: role matrices, delegated approval, dual control.
 
 ## Next: security and operations

@@ -106,6 +106,8 @@ Three primitives every tool was reimplementing:
   duties, a role floor and a recorded override for a manager.
 - **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with opt-in date-variance
   and composite passes, and a reason on every match. `matching_table` builds records from plain rows.
+- **`yoraito_core.matching_verdict`**: check that a row marked matched carries data from both sides.
+- **`yoraito_core.staleness`**: compare an approved set and its fingerprints with the current set.
 - **`yoraito_core.audit`**: deterministic checks on rows (range, pattern, duplicates, completeness,
   dates, sums) with reject and flag severities, plus a silent-zero detector.
 - **`yoraito_core.policy`**: parse a skill's markdown into classification rules, actions, validation

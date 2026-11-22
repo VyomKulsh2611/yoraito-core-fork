@@ -83,3 +83,22 @@ def test_override(tmp_path):
             book.override("close", state, actor="ana", role="analyst", reason="x")
         with pytest.raises(ValueError):
             book.override("close", state, actor="ana", role="manager", reason="  ")
+
+
+def test_gate(tmp_path):
+    with ledger(tmp_path) as book:
+        close = {"tb": "v1"}
+        consolidation = {"groups": 2}
+        book.decide("close", close, "approved", actor="raj", role="reviewer")
+        gate = book.gate({"close": close, "consolidation": consolidation})
+        assert not gate["ok"]
+        assert gate["blocking"] == ["consolidation"]
+        assert gate["statuses"]["close"]["status"] == "signed_off"
+
+        book.decide("consolidation", consolidation, "approved", actor="raj", role="manager")
+        assert book.gate({"close": close, "consolidation": consolidation})["ok"] is True
+
+        changed = {"groups": 3}
+        gate = book.gate({"close": close, "consolidation": changed})
+        assert not gate["ok"] and gate["blocking"] == ["consolidation"]
+        assert gate["statuses"]["consolidation"]["status"] == "reopened"

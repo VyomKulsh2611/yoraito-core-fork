@@ -23,7 +23,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 ROLE_RANK = {"viewer": 10, "analyst": 20, "reviewer": 30, "manager": 40, "owner": 50}
 ACTIONS = {"submitted", "approved", "rejected", "edited", "reopened"}
@@ -179,6 +179,17 @@ class SignoffLedger:
             "stale": stale,
             "fingerprint": current,
         }
+
+    def gate(self, requirements: dict[str, Any], required: Iterable[str] | None = None) -> dict:
+        """Are the required stages signed off against their current state?
+
+        ``requirements`` is {stage: state}. A stage that is pending, rejected or stale blocks.
+        """
+        required = list(required if required is not None else requirements.keys())
+        statuses = {stage: self.status(stage, requirements[stage]) for stage in requirements}
+        blocking = [stage for stage in required
+                    if statuses.get(stage, {}).get("status") != "signed_off"]
+        return {"ok": not blocking, "blocking": blocking, "statuses": statuses}
 
     def history(self, stage: str | None = None) -> list[dict]:
         return [dict(row) for row in self._rows(stage)]

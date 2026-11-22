@@ -40,6 +40,8 @@ Taken from the last real commit on each repository, not the docs commit.
 | `yoraito_core.skills` | Skill manifests, loader and explainable selector |
 | `yoraito_core.tools` | Tool registry, JSON schemas, validation and audited invocation |
 | `yoraito_core.matching_table` | Build matching records from rows or a DataFrame via `to_dict` |
+| `yoraito_core.matching_verdict` | Detect rows marked matched that only carry one side |
+| `yoraito_core.staleness` | Compare an approved set with the current set |
 | `yoraito_core.llm` | OpenAI-compatible and Anthropic client, retries, tools, JSON, usage and cost |
 | `yoraito_core.aiboundary` | Allowlists, token and spend ceilings, redaction |
 | `yoraito_core.prompts` | Versioned templates and a redacted prompt log |
