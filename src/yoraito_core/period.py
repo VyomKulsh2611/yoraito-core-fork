@@ -20,6 +20,8 @@ from datetime import date, timedelta
 _MONTH = re.compile(r"^(\d{4})-(\d{2})$")
 _QUARTER = re.compile(r"^(\d{4})-Q([1-4])$", re.IGNORECASE)
 _YEAR = re.compile(r"^(\d{4})$")
+_WEEK = re.compile(r"^(\d{4})-W(\d{1,2})$", re.IGNORECASE)
+_P445 = re.compile(r"^(\d{4})-P(\d{1,2})$", re.IGNORECASE)
 
 
 def month_bounds(year: int, month: int) -> tuple[date, date]:
@@ -58,13 +60,11 @@ def parse_period(period: str) -> tuple[int, int, int | None]:
     raise ValueError(f"unsupported period: {period!r}")
 
 
-@dataclass(frozen=True)
-class FiscalCalendar:
-    """A fiscal calendar. Defaults to calendar months and a Saturday/Sunday weekend."""
+class MonthlyScheme:
+    """Calendar months, quarters and years, with a configurable fiscal-year start."""
 
-    start_month: int = 1
-    weekend_days: frozenset[int] = field(default_factory=lambda: frozenset({5, 6}))
-    holidays: frozenset[date] = field(default_factory=frozenset)
+    def __init__(self, start_month: int = 1) -> None:
+        self.start_month = start_month
 
     def bounds(self, period: str) -> tuple[date, date]:
         year, month, quarter = parse_period(period)
@@ -79,6 +79,94 @@ class FiscalCalendar:
 
     def fiscal_year_key(self, day: date) -> int:
         return day.year if day.month >= self.start_month else day.year - 1
+
+
+class WeeklyScheme:
+    """ISO weeks: ``YYYY-Www``, Monday to Sunday."""
+
+    def bounds(self, period: str) -> tuple[date, date]:
+        match = _WEEK.match((period or "").strip())
+        if not match:
+            raise ValueError(f"not an ISO week: {period!r}")
+        start = date.fromisocalendar(int(match.group(1)), int(match.group(2)), 1)
+        return start, start + timedelta(days=6)
+
+    def period_key(self, day: date) -> str:
+        year, week, _ = day.isocalendar()
+        return f"{year:04d}-W{week:02d}"
+
+    def fiscal_year_key(self, day: date) -> int:
+        return day.isocalendar()[0]
+
+
+class FourFourFiveScheme:
+    """Twelve periods of 4, 4 and 5 weeks per quarter, from a fiscal-year start.
+
+    Period 12 absorbs the extra day or two so the year is covered exactly.
+    """
+
+    _FULL = (28, 28, 35) * 4
+
+    def __init__(self, start_month: int = 1) -> None:
+        self.start_month = start_month
+
+    def _year_start(self, year: int) -> date:
+        return date(year, self.start_month, 1)
+
+    def _lengths(self, year: int) -> list[int]:
+        total = (year_bounds(year, self.start_month)[1] - self._year_start(year)).days + 1
+        lengths = list(self._FULL)
+        lengths[-1] += total - sum(lengths)
+        return lengths
+
+    def bounds(self, period: str) -> tuple[date, date]:
+        match = _P445.match((period or "").strip())
+        if not match:
+            raise ValueError(f"not a 4-4-5 period: {period!r}")
+        year, index = int(match.group(1)), int(match.group(2))
+        lengths = self._lengths(year)
+        if not 1 <= index <= len(lengths):
+            raise ValueError(f"period out of range: {period!r}")
+        start = self._year_start(year) + timedelta(days=sum(lengths[: index - 1]))
+        return start, start + timedelta(days=lengths[index - 1] - 1)
+
+    def period_key(self, day: date) -> str:
+        year = day.year if day.month >= self.start_month else day.year - 1
+        offset = (day - self._year_start(year)).days
+        total = 0
+        for index, length in enumerate(self._lengths(year), start=1):
+            if offset < total + length:
+                return f"{year:04d}-P{index:02d}"
+            total += length
+        return f"{year:04d}-P12"
+
+    def fiscal_year_key(self, day: date) -> int:
+        return day.year if day.month >= self.start_month else day.year - 1
+
+
+@dataclass(frozen=True)
+class FiscalCalendar:
+    """A fiscal calendar. The default is calendar months and a Saturday/Sunday weekend.
+
+    Pass ``scheme`` for weekly or 4-4-5 periods. The working-day methods are independent of it.
+    """
+
+    start_month: int = 1
+    weekend_days: frozenset[int] = field(default_factory=lambda: frozenset({5, 6}))
+    holidays: frozenset[date] = field(default_factory=frozenset)
+    scheme: object | None = None
+
+    def _scheme(self):
+        return self.scheme or MonthlyScheme(self.start_month)
+
+    def bounds(self, period: str) -> tuple[date, date]:
+        return self._scheme().bounds(period)
+
+    def period_key(self, day: date) -> str:
+        return self._scheme().period_key(day)
+
+    def fiscal_year_key(self, day: date) -> int:
+        return self._scheme().fiscal_year_key(day)
 
     def is_working_day(self, day: date) -> bool:
         return day.weekday() not in self.weekend_days and day not in self.holidays

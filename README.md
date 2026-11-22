@@ -106,12 +106,14 @@ Three primitives every tool was reimplementing:
   duties, a role floor and a recorded override for a manager.
 - **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with opt-in date-variance
   and composite passes, and a reason on every match. `matching_table` builds records from plain rows.
+- **`yoraito_core.matching_fields`**: match by named fields with per-field getters and scorers, for shapes
+  that are not an amount and a date.
 - **`yoraito_core.matching_verdict`**: check that a row marked matched carries data from both sides.
 - **`yoraito_core.staleness`**: compare an approved set and its fingerprints with the current set.
 - **`yoraito_core.audit`**: deterministic checks on rows (range, pattern, duplicates, completeness,
   dates, sums) with reject and flag severities, plus a silent-zero detector.
-- **`yoraito_core.policy`**: parse a skill's markdown into classification rules, actions, validation
-  rules and an output schema.
+- **`yoraito_core.skill_policy`**: parse a skill's markdown into classification rules, actions, validation
+  rules and an output schema. `yoraito_core.policy` is kept as an alias.
 - **`yoraito_core.period`**: period keys, fiscal years, working days, holidays and due dates.
 - **`yoraito_core.redact`**: token, secret and PII redaction for logs, prompts and evidence.
 - **`yoraito_core.trace`**: a trace id in a context variable, with outbound headers and ASGI middleware.
@@ -121,7 +123,7 @@ Three primitives every tool was reimplementing:
 - **`yoraito_core.tools`**: a tool registry with JSON schemas, validation, side-effect gating and an
   audited invocation path.
 - **`yoraito_core.llm`**: one client for OpenAI-compatible endpoints and Anthropic, with retries,
-  a circuit breaker, tool calling, JSON mode, usage and cost.
+  a circuit breaker, tool calling, JSON mode, usage and cost. `llm_litellm` is an optional adapter.
 - **`yoraito_core.aiboundary`**: provider and model allowlists, token and spend ceilings, redaction.
 - **`yoraito_core.prompts`**: versioned templates, a strict renderer and a redacted prompt log.
 - **`yoraito_core.agent`**: a tool-calling loop with events, a skill step, budgets and a stop condition.
@@ -136,4 +138,5 @@ Three primitives every tool was reimplementing:
 
 The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
 The full roadmap, including open-source components and the separate UI package, is in
-[docs/ROADMAP.md](docs/ROADMAP.md).
+[docs/ROADMAP.md](docs/ROADMAP.md). The genericity contract for every module is in
+[docs/GENERICITY.md](docs/GENERICITY.md).

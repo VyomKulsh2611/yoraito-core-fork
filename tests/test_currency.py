@@ -1,6 +1,5 @@
 from decimal import Decimal
 
-import pytest
 
 from yoraito_core.currency import (
     aggregate_balances,

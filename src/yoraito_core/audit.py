@@ -48,6 +48,18 @@ def _is_date(value: Any, formats: Iterable[str]) -> bool:
     return False
 
 
+_CHECKS = {}
+
+
+def register_check(kind: str, function) -> None:
+    """Register a custom rule type.
+
+    ``function(rows, rule, parameters, fields) -> list[Finding]``. The engine still handles the
+    severities and the summary, so a product check is a few lines, not a fork.
+    """
+    _CHECKS[kind] = function
+
+
 @dataclass
 class Finding:
     row: int | str
@@ -98,6 +110,18 @@ def audit(rows: list[dict], rules: list[dict]) -> AuditResult:
         kind = rule.get("type", "")
         fields = rule.get("fields") or ([rule["field"]] if rule.get("field") else [])
         params = rule.get("parameters", {}) or {}
+        if kind in _CHECKS:
+            try:
+                findings = _CHECKS[kind](rows, rule, params, fields)
+                for finding in findings:
+                    if finding.action == "flag" and rule.get("action_on_fail"):
+                        finding.action = rule["action_on_fail"]
+                result.violations.extend(findings)
+            except Exception as error:
+                result.violations.append(Finding(row="RULE_ERROR", field=", ".join(fields), value=None,
+                                                 rule=rule.get("name") or kind,
+                                                 message=f"rule error: {error}", action="reject"))
+            continue
         try:
             if kind == "completeness":
                 for index, row in enumerate(rows):

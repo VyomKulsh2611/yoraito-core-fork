@@ -25,7 +25,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-ROLE_RANK = {"viewer": 10, "analyst": 20, "reviewer": 30, "manager": 40, "owner": 50}
+DEFAULT_ROLE_RANK = {"viewer": 10, "analyst": 20, "reviewer": 30, "manager": 40, "owner": 50}
+# Kept for callers that imported it. New code passes ``role_ranks`` to the ledger.
+ROLE_RANK = DEFAULT_ROLE_RANK
 ACTIONS = {"submitted", "approved", "rejected", "edited", "reopened"}
 GENESIS = "0" * 64
 
@@ -52,12 +54,18 @@ class RoleError(ValueError):
 
 class SignoffLedger:
     def __init__(self, path: str | Path, key: bytes | None = None,
-                 min_approval_role: str = "reviewer") -> None:
-        if min_approval_role not in ROLE_RANK:
+                 min_approval_role: str = "reviewer",
+                 role_ranks: dict[str, int] | None = None,
+                 override_role: str = "manager") -> None:
+        self.role_ranks = dict(role_ranks or DEFAULT_ROLE_RANK)
+        if min_approval_role not in self.role_ranks:
             raise ValueError(f"unknown role: {min_approval_role}")
+        if override_role not in self.role_ranks:
+            raise ValueError(f"unknown role: {override_role}")
         self.path = str(path)
         self.key = key
         self.min_approval_role = min_approval_role
+        self.override_role = override_role
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.execute(
@@ -140,7 +148,7 @@ class SignoffLedger:
                subject: str | None = None, preparer: str | None = None,
                comment: str = "") -> dict:
         if action == "approved":
-            if ROLE_RANK.get(role, 0) < ROLE_RANK[self.min_approval_role]:
+            if self.role_ranks.get(role, 0) < self.role_ranks[self.min_approval_role]:
                 raise RoleError(f"{role!r} cannot approve; {self.min_approval_role!r} or above is required")
             if preparer and actor == preparer:
                 raise SeparationOfDutiesError("the preparer cannot approve the same stage")
@@ -150,8 +158,8 @@ class SignoffLedger:
     def override(self, stage: str, state: Any, actor: str, role: str, reason: str,
                  subject: str | None = None, preparer: str | None = None) -> dict:
         """Approve outside the normal separation rule, with a reason, at manager or above."""
-        if ROLE_RANK.get(role, 0) < ROLE_RANK["manager"]:
-            raise RoleError("an override needs manager or above")
+        if self.role_ranks.get(role, 0) < self.role_ranks[self.override_role]:
+            raise RoleError(f"an override needs {self.override_role} or above")
         if not str(reason or "").strip():
             raise ValueError("an override needs a reason")
         return self._append(stage, "approved", actor, role, state, subject=subject,

@@ -64,3 +64,34 @@ def test_holiday_parsing():
     assert parse_holidays(["2026-12-25", "2027-01-01"]) == frozenset({date(2026, 12, 25), date(2027, 1, 1)})
     with pytest.raises(ValueError):
         parse_holidays(["25/12/2026"])
+
+
+def test_weekly_scheme():
+    from yoraito_core.period import WeeklyScheme
+
+    scheme = WeeklyScheme()
+    start, end = scheme.bounds("2026-W43")
+    assert (end - start).days == 6
+    assert start.weekday() == 0
+    assert scheme.period_key(start) == "2026-W43"
+    assert scheme.bounds(scheme.period_key(date(2026, 10, 21))) == scheme.bounds("2026-W43")
+
+
+def test_four_four_five_scheme():
+    from yoraito_core.period import FourFourFiveScheme
+
+    scheme = FourFourFiveScheme(start_month=1)
+    assert (scheme.bounds("2026-P01")[1] - scheme.bounds("2026-P01")[0]).days + 1 == 28
+    assert (scheme.bounds("2026-P02")[1] - scheme.bounds("2026-P02")[0]).days + 1 == 28
+    assert (scheme.bounds("2026-P03")[1] - scheme.bounds("2026-P03")[0]).days + 1 == 35
+    assert scheme.bounds("2026-P12")[1] == date(2026, 12, 31)
+    assert scheme.period_key(date(2026, 1, 1)) == "2026-P01"
+    assert scheme.period_key(date(2026, 12, 31)) == "2026-P12"
+
+
+def test_calendar_accepts_a_scheme():
+    from yoraito_core.period import WeeklyScheme
+
+    cal = FiscalCalendar(scheme=WeeklyScheme())
+    assert cal.period_key(date(2026, 10, 21)) == "2026-W43"
+    assert cal.is_working_day(date(2026, 10, 21))

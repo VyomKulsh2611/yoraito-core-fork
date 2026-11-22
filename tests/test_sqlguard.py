@@ -37,3 +37,16 @@ def test_period():
     assert period_literals(sql) == ["2026-10-01", "2026-10-31"]
     assert is_period_bound(sql, "2026-10-01", "2026-10-31")
     assert not is_period_bound("select 1", "2026-10-01", "2026-10-31")
+
+
+def test_optional_ast_parser():
+    pytest.importorskip("sqlglot")
+    from yoraito_core.sqlguard import ensure_read_only
+
+    assert ensure_read_only("WITH x AS (SELECT 1) SELECT * FROM x", use_parser=True)
+    with pytest.raises(SqlNotAllowed):
+        ensure_read_only("SELECT 1; SELECT 2", use_parser=True)
+    with pytest.raises(SqlNotAllowed):
+        ensure_read_only("WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x", use_parser=True)
+    with pytest.raises(SqlNotAllowed):
+        ensure_read_only("DROP TABLE t", use_parser=True)

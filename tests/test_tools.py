@@ -1,6 +1,6 @@
 import pytest
 
-from yoraito_core.tools import Tool, ToolRegistry, ToolResult
+from yoraito_core.tools import Tool, ToolRegistry
 
 
 def make_registry():

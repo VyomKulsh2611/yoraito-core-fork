@@ -11,10 +11,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Any, Iterable, Mapping
 
-from .matching import Match, Matcher, Record, Result, Rule, parse_amount
+from .matching import Matcher, Record, Result, Rule, parse_amount
 
 _AMOUNT = re.compile(r"(amount|amt|value|total|debit|credit|balance)", re.IGNORECASE)
 _DATE = re.compile(r"(date|posted|transaction_date|value_date|txn_date)", re.IGNORECASE)

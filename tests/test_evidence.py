@@ -1,7 +1,6 @@
 import json
 import zipfile
 
-import pytest
 
 from yoraito_core.evidence import EvidencePack, HashChain, sha256_bytes
 

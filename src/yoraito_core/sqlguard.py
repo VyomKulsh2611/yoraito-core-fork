@@ -25,7 +25,10 @@ def strip_comments(sql: str) -> str:
     return _COMMENT.sub(" ", sql or "")
 
 
-def is_single_statement(sql: str) -> bool:
+def is_single_statement(sql: str, dialect: str | None = None, use_parser: bool = False) -> bool:
+    if use_parser:
+        expressions = _parse(sql, dialect)
+        return expressions is not None and len(expressions) == 1
     body = strip_comments(sql).strip()
     if not body:
         return False
@@ -33,7 +36,27 @@ def is_single_statement(sql: str) -> bool:
     return ";" not in trimmed
 
 
-def is_select_only(sql: str) -> bool:
+def _parse(sql: str, dialect: str | None):
+    try:
+        import sqlglot
+    except ImportError:
+        return None
+    try:
+        return [expression for expression in sqlglot.parse(sql, read=dialect) if expression is not None]
+    except Exception:
+        return None
+
+
+def is_select_only(sql: str, dialect: str | None = None, use_parser: bool = False) -> bool:
+    if use_parser:
+        expressions = _parse(sql, dialect)
+        if expressions is None or len(expressions) != 1:
+            return False
+        try:
+            from sqlglot import exp
+        except ImportError:
+            return False
+        return isinstance(expressions[0], (exp.Select, exp.Union, exp.Subquery))
     body = strip_comments(sql).strip()
     if not body:
         return False
@@ -46,10 +69,10 @@ def is_select_only(sql: str) -> bool:
     return not _WRITE.search(body)
 
 
-def ensure_read_only(sql: str) -> str:
-    if not is_single_statement(sql):
+def ensure_read_only(sql: str, dialect: str | None = None, use_parser: bool = False) -> str:
+    if not is_single_statement(sql, dialect=dialect, use_parser=use_parser):
         raise SqlNotAllowed("only one statement is allowed")
-    if not is_select_only(sql):
+    if not is_select_only(sql, dialect=dialect, use_parser=use_parser):
         raise SqlNotAllowed("only SELECT or WITH queries are allowed")
     return sql
 

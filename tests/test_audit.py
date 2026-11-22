@@ -1,4 +1,3 @@
-from decimal import Decimal
 
 from yoraito_core.audit import audit
 
@@ -79,3 +78,17 @@ def test_silent_zero_needs_columns():
 
     assert silent_zero_rows([{"note": "x", "amount": 0}]) == []
     assert silent_zero_rows([], "amount", "hours") == []
+
+
+def test_custom_check_registration():
+    from yoraito_core.audit import Finding, register_check
+
+    def even_check(rows, rule, params, fields):
+        field = rule.get("field")
+        return [Finding(row=i, field=field, value=row.get(field), rule="even", message="odd")
+                for i, row in enumerate(rows) if int(row.get(field, 0)) % 2]
+
+    register_check("even", even_check)
+    result = audit([{"n": 1}, {"n": 2}], [{"type": "even", "field": "n", "action_on_fail": "reject"}])
+    assert not result.passed
+    assert result.violations[0].row == 0

@@ -118,20 +118,22 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 |---|---|---|---|
 | HTTP | httpx | BSD-3 | Already used |
 | Models | openai, anthropic SDKs | Apache-2.0 / MIT | Optional extras; the base client is HTTP |
-| Many providers | litellm | MIT | Optional `llm[litellm]` adapter, not the default |
+| Many providers | litellm | MIT | **Adopted** as `yoraito_core.llm_litellm`, extra `llm` |
 | Schema validation | jsonschema | MIT | `tools` extra |
 | Data models | pydantic | MIT | Optional extra |
 | Retries | tenacity | Apache-2.0 | Optional; core has a small retry |
 | Caching | diskcache | Apache-2.0 | Optional extra |
 | Tokens | tiktoken | MIT | Optional extra |
 | MCP | mcp | MIT | Already used |
-| SQL parsing and lineage | sqlglot | MIT | Candidate for `sqlguard` and `lineage` |
+| SQL parsing and lineage | sqlglot | MIT | **Adopted** as the optional `sqlguard` parser; lineage next |
 | Vector store | chromadb | Apache-2.0 | Optional extra, not in core |
 | Tables | pandas, openpyxl, xlrd | BSD / MIT | `files` extra |
 | PDF | pypdf, pdfplumber, reportlab | BSD / MIT | `files` and `pdf` extras |
 | OCR | pytesseract | Apache-2.0 | `ocr` extra |
 | Word | python-docx | MIT | `files` extra |
 | Charts | matplotlib | PSF | `charts` extra |
+| Chat UI primitives | assistant-ui, @chatscope/chat-ui-kit-react | MIT | Optional for `yoraito-ui`; keep our thin components as the base |
+| Agent graphs | langgraph | MIT | Optional adapter; the small loop stays the default |
 | Web | starlette, uvicorn | BSD | Already optional |
 | CLI | typer | MIT | Candidate for a `yoraito` CLI |
 | Observability | opentelemetry-sdk | Apache-2.0 | Optional extra |

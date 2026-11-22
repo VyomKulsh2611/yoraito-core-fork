@@ -47,3 +47,8 @@ def test_empty():
     policy = parse_skill_markdown("")
     assert policy["classification_rules"] == []
     assert policy["instructions"] == ""
+
+
+def test_backward_compatible_import():
+    from yoraito_core.policy import parse_skill_markdown as legacy
+    assert legacy("# Skill: X\n").get("skill_name") == "X"

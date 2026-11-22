@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, Mapping
 
-from .files import _headers
 
 
 def _openpyxl():

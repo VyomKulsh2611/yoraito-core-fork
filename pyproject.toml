@@ -26,6 +26,10 @@ mcp = ["mcp>=2.3,<3"]
 files = ["openpyxl>=3.1", "pypdf>=4.0"]
 # Workbook writing (yoraito_core.excel).
 excel = ["openpyxl>=3.1"]
+# Optional LiteLLM adapter for provider breadth (yoraito_core.llm_litellm).
+llm = ["litellm>=1.50"]
+# Optional SQL parser for sqlguard (instead of the regex checks).
+sqlguard = ["sqlglot>=25"]
 
 [project.scripts]
 # TallyPrime as MCP tools over stdio (needs the mcp extra). YoraitoWork starts it for connector.tally.*.

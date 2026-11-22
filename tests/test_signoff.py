@@ -102,3 +102,14 @@ def test_gate(tmp_path):
         gate = book.gate({"close": close, "consolidation": changed})
         assert not gate["ok"] and gate["blocking"] == ["consolidation"]
         assert gate["statuses"]["consolidation"]["status"] == "reopened"
+
+
+def test_custom_roles_and_override(tmp_path):
+    with SignoffLedger(tmp_path / "s.db", min_approval_role="lead",
+                       role_ranks={"staff": 1, "lead": 2, "chief": 3}, override_role="chief") as book:
+        state = {"v": 1}
+        book.decide("x", state, "approved", actor="a", role="lead")
+        with pytest.raises(RoleError):
+            book.decide("x", state, "approved", actor="b", role="staff")
+        record = book.override("x", state, actor="c", role="chief", reason="signed outside the tool")
+        assert "OVERRIDE" in record["comment"]

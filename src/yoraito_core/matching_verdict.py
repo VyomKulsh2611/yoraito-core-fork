@@ -12,7 +12,7 @@ Works on plain dictionaries. A DataFrame is accepted through ``to_dict("records"
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 MATCH_VERDICT_COLUMNS: tuple[str, ...] = (
