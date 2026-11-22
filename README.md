@@ -110,5 +110,9 @@ Three primitives every tool was reimplementing:
   dates, sums) with reject and flag severities.
 - **`yoraito_core.policy`**: parse a skill's markdown into classification rules, actions, validation
   rules and an output schema.
+- **`yoraito_core.period`**: period keys, fiscal years, working days, holidays and due dates.
+- **`yoraito_core.redact`**: token, secret and PII redaction for logs, prompts and evidence.
+- **`yoraito_core.trace`**: a trace id in a context variable, with outbound headers and ASGI middleware.
+- **`yoraito_core.netguard`**: URL and address checks for connectors, webhooks and the local API.
 
 The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).

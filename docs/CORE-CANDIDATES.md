@@ -17,7 +17,7 @@ and policy.
 
 ## Tier 1: move next
 
-### 1. Period and calendar (`yoraito_core.period`)
+### 1. Period and calendar (`yoraito_core.period`)  SHIPPED
 
 Source: `agents/src/services/period_bounds.py` (194), `agents/src/ingest/period_scope.py`,
 `backend/src/services/fiscalCalendar.ts` (218), `closeCalendarPure.ts` (158).
@@ -30,7 +30,7 @@ fragments.
 Ship: `Period` parsing, fiscal-year validation, working-day math, due-date resolution, holiday
 parsing. No dependencies.
 
-### 2. Redaction (`yoraito_core.redact`)
+### 2. Redaction (`yoraito_core.redact`)  SHIPPED
 
 Source: `agents/src/services/runlog_redact.py` (388), `error_sanitizer.py` (67).
 
@@ -40,7 +40,7 @@ redaction, a shape-only mode that keeps the structure but not the values, and pe
 
 Ship: `redact_text`, `redact_payload`, `redact_content`, and a policy object. No dependencies.
 
-### 3. Trace context (`yoraito_core.trace`)
+### 3. Trace context (`yoraito_core.trace`)  SHIPPED
 
 Source: `agents/src/config/trace_context.py` (168), `backend/src/lib/traceContext.ts`.
 
@@ -49,7 +49,7 @@ tool and by the hosted exchange. Small, generic, and currently copied.
 
 Ship: `new_trace_id`, `bind_trace_id`, `use_trace_id`, `outbound_headers`, ASGI middleware.
 
-### 4. Network guard (`yoraito_core.netguard`)
+### 4. Network guard (`yoraito_core.netguard`)  SHIPPED
 
 Source: `backend/src/services/ssrfGuardPure.ts` (122), `backend/src/lib/ssrfGuard.ts`.
 
@@ -190,7 +190,7 @@ useful, but it is a new design, not a port.
 
 ## Recommended next batch
 
-1. `period`, `redact`, `trace`, `netguard`: small, no dependencies, four consumers each.
+1. `period`, `redact`, `trace`, `netguard`: shipped with tests.
 2. `files` and `excel` extras.
 3. Evidence links and the close package model, then sign-off override rules.
 4. The pandas matching strategies.

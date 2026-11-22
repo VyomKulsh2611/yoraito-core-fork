@@ -33,6 +33,10 @@ Taken from the last real commit on each repository, not the docs commit.
 | `yoraito_core.matching` | Exact, amount-date, fuzzy and split matching with a reason and an exception list |
 | `yoraito_core.audit` | Deterministic checks on rows, with reject and flag severities |
 | `yoraito_core.policy` | Parse a skill's markdown into classification rules, actions, validation rules and an output schema |
+| `yoraito_core.period` | Period keys, fiscal years, working days, holidays and due dates |
+| `yoraito_core.redact` | Token, secret and PII redaction for logs, prompts and evidence |
+| `yoraito_core.trace` | Trace id in a context variable, outbound headers, ASGI middleware |
+| `yoraito_core.netguard` | URL and address checks for connectors, webhooks and the local API |
 
 ### Evidence
 
@@ -77,6 +81,35 @@ from yoraito_core.matching import Matcher, Record, Rule
 result = Matcher(Rule(date_window_days=3)).match(bank_records, ledger_records)
 result.matches          # left ids, right ids, kind, score, reason
 result.unmatched_left   # hand these to the exception workflow
+```
+
+### Period
+
+```python
+from yoraito_core.period import FiscalCalendar
+
+cal = FiscalCalendar(start_month=4)
+cal.bounds("2026-10"), cal.bounds("2026")
+cal.resolve_due_date(cal.bounds("2026-10")[1], 5)
+```
+
+### Redaction and trace
+
+```python
+from yoraito_core.redact import redact_payload, redact_text
+from yoraito_core.trace import bind_trace_id, outbound_headers
+
+safe = redact_payload({"email": email, "api_key": key})
+trace_id = bind_trace_id(incoming_id)
+headers = outbound_headers()
+```
+
+### Network guard
+
+```python
+from yoraito_core.netguard import guard_url
+
+guard_url(user_supplied_url, resolve=True)
 ```
 
 ### Audit
@@ -196,6 +229,7 @@ framework.
 
 ## Order
 
+0. Core: period, redaction, trace and netguard are shipped. Use them before writing another copy.
 1. Neeraj: evidence and matching in recon.
 2. Mayank: sign-off and evidence in DD.
 3. Neeraj: sign-off in model-diff.
