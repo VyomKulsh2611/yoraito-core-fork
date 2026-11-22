@@ -1,0 +1,169 @@
+# Yoraito Core roadmap: primitives, open source and reuse
+
+The question this answers: what should be shared, where should it live, and what should we build,
+wrap or simply depend on.
+
+## Three packages, not one
+
+1. **`yoraito-core`** (Python). Primitives every tool and every service can use: storage, periods,
+   money, connectors, evidence, sign-off, matching, audit, AI runtime.
+2. **`yoraito-ui`** (TypeScript). Shared front-end components: chat, evidence viewer, review grid,
+   data grid, file drop, audit timeline, charts. A separate npm package, because the Python core
+   must not ship JavaScript and the web apps should not copy components.
+3. **Templates** (`yoraito-desktop`, `yoraito-office-addins`). Packaging, not runtime.
+
+Do not put the UI in core. Do not put core in the UI.
+
+## Open-source policy
+
+- **Prefer a dependency over a copy.** Pin a range, record the licence, and update it.
+- **Vendor only when** the upstream is unmaintained, we must patch it, or a licence requires it. Keep
+  the patch in one file and send it upstream.
+- **No copyleft in core.** MIT, Apache 2.0 and BSD are fine. AGPL and SSPL stay out of the runtime
+  package; use them, if at all, behind an optional process boundary.
+- **Heavy dependencies go in extras.** pandas, PDF, OCR, embeddings and provider SDKs never enter
+  the default install.
+- **One adapter per concern.** A provider, a queue or a vector store gets an interface in core and an
+  implementation in an extra, so swapping it does not touch the product.
+- **Record provenance.** `NOTICE` lists every third-party component and its licence; the SBOM is
+  generated at release.
+
+## Shipped
+
+- [x] `storage`, `ledger`, `money`, `paths`
+- [x] `secretstore`, `installkey`, `localapi`, `ratelimit`
+- [x] `oauth`, six connectors, hosted exchange
+- [x] `consolidation`
+- [x] `mcp`: boundary, hash-chained tool audit, daemon, server scaffold
+- [x] `evidence`: hash-chained manifest, ZIP, offline verifier, HMAC
+- [x] `signoff`: append-only ledger, fingerprints, separation of duties
+- [x] `matching`: exact, amount/date, fuzzy, split
+- [x] `audit`: deterministic checks
+- [x] `policy`: skill markdown to rules
+- [x] `period`: fiscal periods, working days, due dates
+- [x] `redact`: tokens, secrets, PII
+- [x] `trace`: trace id, headers, ASGI middleware
+- [x] `netguard`: URL and address checks
+- [x] `skills`: manifest, loader, explainable selector
+- [x] `tools`: registry, JSON schema, audited invocation
+
+## Next: the AI runtime
+
+- [ ] `llm`: provider-agnostic client. OpenAI-compatible, Anthropic, Ollama. Retries, timeouts,
+      per-provider circuit breaker, tool calling, JSON mode, usage and cost. Extra: `llm`.
+      Source: `agents/src/config/llm_config.py`, `services/model_router.py`, `model_resolver.py`,
+      `provider_registry.py`, `llm_cost_context.py`.
+- [ ] `prompts`: versioned templates, render, hash, redacted prompt log. Source:
+      `common/prompts/*`, `prompt_template_loader.py`, `model_prompt_log.py`.
+- [ ] `agent`: a small tool-calling loop. Messages, max steps, spend budget, stop conditions,
+      streaming events, trace and audit hooks. The chat orchestrator's reusable half.
+- [ ] `aiboundary`: provider allowlist, budget, max tokens, redaction hook, audited call wrapper,
+      refusal types. Source: the vendor-neutral parts of `ai_governance.py` and `llm_egress_guard.py`.
+- [ ] `runlog`: JSONL event sink, redaction, digest, rotation, optional upload. Source:
+      `runlog_core.py`, `runlog_redact.py`, `runlog_digest.py`, `runlog_retention.py`.
+- [ ] `eval`: record and replay model and tool calls, grade outputs. Test-only extra. Source:
+      the record/replay parts of `agents/src/eval`.
+
+### Chat: split, do not move
+
+`chat_orchestrator.py` is 4,520 lines and mixes the reusable loop with product concerns. Split it:
+
+- **Core:** `agent` loop, tool routing, skill selection, prompt rendering, budget, audit, streaming
+  event shape.
+- **Product:** chat store, UI, attachments, tier classification, organisation permissions, model
+  catalog.
+
+LangGraph is a fine optional adapter for complex graphs, but it should not be a mandatory dependency.
+
+## Next: data and finance
+
+- [ ] `matching[pandas]`: the six strategies from `advanced_matching_engine.py` (1,074), plus
+      `match_verdict.py` and `reconciliation_analyzer.py`.
+- [ ] `consolidation`: mapping resolver precedence from `accountMappingResolverPure.ts` (84),
+      approval staleness, scaled `bigint` balances from `ledgerCurrencyBalancePure.ts` (160), and
+      `fx_rate_lookup.py` (44) behind a provider interface.
+- [ ] `audit`: silent-zero rows from `output_guard.py`, period-bound SQL from `sql_cache_guard.py`.
+- [ ] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
+      `bank_statement_parser.py` (700), PDF and spreadsheet contexts.
+- [ ] `excel` extra: workbook generation from `excel_formula_builder.py` (503), literal-cell helper.
+- [ ] `period`: holiday sets per country, close calendars from `closeCalendarPure.ts`.
+
+## Next: evidence and sign-off
+
+- [ ] Evidence links between a task, a file and a record, from `closeTaskEvidence*` and
+      `reconAuditPackPure.ts`.
+- [ ] Close package index and archive rules from `closeAuditPackagePure.ts` (238) and
+      `closeAuditPackageZip*`.
+- [ ] Sign-off overrides, certification gate, reopen rules from `approvalSeparation.ts` (138),
+      `approvalsQueuePure.ts`, `closeCertificationPolicy.ts`.
+- [ ] `signoff`: role matrices, delegated approval, dual control.
+
+## Next: security and operations
+
+- [ ] `crypto`: envelope encryption with a key provider interface. Source: `encryption_service.py`.
+- [ ] `netguard`: an httpx transport that re-checks the connected IP (DNS rebinding).
+- [ ] `ratelimit`: a token bucket shared by process and disk, not just per instance.
+- [ ] `idempotency`: a key store for connector writes and sync runs.
+- [ ] Release engineering: SBOM, signed wheels, `pip-audit`, `bandit`, `semgrep`, secret scanning,
+      Dependabot, CodeQL.
+
+## Open-source components to adopt or wrap
+
+| Concern | Candidate | Licence | Disposition |
+|---|---|---|---|
+| HTTP | httpx | BSD-3 | Already used |
+| Models | openai, anthropic SDKs | Apache-2.0 / MIT | Optional extras; the base client is HTTP |
+| Many providers | litellm | MIT | Optional `llm[litellm]` adapter, not the default |
+| Schema validation | jsonschema | MIT | `tools` extra |
+| Data models | pydantic | MIT | Optional extra |
+| Retries | tenacity | Apache-2.0 | Optional; core has a small retry |
+| Caching | diskcache | Apache-2.0 | Optional extra |
+| Tokens | tiktoken | MIT | Optional extra |
+| MCP | mcp | MIT | Already used |
+| SQL parsing and lineage | sqlglot | MIT | Candidate for `sqlguard` and `lineage` |
+| Vector store | chromadb | Apache-2.0 | Optional extra, not in core |
+| Tables | pandas, openpyxl, xlrd | BSD / MIT | `files` extra |
+| PDF | pypdf, pdfplumber, reportlab | BSD / MIT | `files` and `pdf` extras |
+| OCR | pytesseract | Apache-2.0 | `ocr` extra |
+| Word | python-docx | MIT | `files` extra |
+| Charts | matplotlib | PSF | `charts` extra |
+| Web | starlette, uvicorn | BSD | Already optional |
+| CLI | typer | MIT | Candidate for a `yoraito` CLI |
+| Observability | opentelemetry-sdk | Apache-2.0 | Optional extra |
+| Logging | structlog | Apache-2.0 / MIT | Optional; stdlib logging is enough |
+| Tests | pytest, respx, hypothesis, freezegun | MIT / Apache | Dev only |
+| API docs | mkdocs-material | MIT | Docs |
+
+## Front-end package (`yoraito-ui`)
+
+Components worth sharing, from `endgame/frontend` and `yoraito-site`:
+
+- [ ] Chat: message list, streaming text, tool-call cards, citation chips, stop and retry.
+- [ ] Evidence: manifest viewer, hash and chain status, file list, verifier result.
+- [ ] Review: sign-off panel, approval history, reopen banner, comment threads.
+- [ ] Data: virtualised grid with drill-down, column mapping table, exception triage.
+- [ ] Files: drop zone, parse status, schema preview, error repair.
+- [ ] Calendar: period selector, close calendar, working-day display.
+- [ ] Charts: KPI cards, variance waterfall, trend lines.
+- [ ] Shell: app layout, navigation, empty states, toasts.
+
+Stack: React, TypeScript, Tailwind, Radix or shadcn, TanStack Query and Table, Recharts, zod,
+react-dropzone, SheetJS and papaparse. Publish as `@yoraito/ui`, versioned independently.
+
+## Keep out of core
+
+- Tenancy, RBAC, organisation roles and permission catalogs.
+- Job queues, schedulers, notification outboxes.
+- Cloud storage governance.
+- The AI gateway, model catalog and per-org model policy.
+- Product chat store, tier routing, attachments, chat UI.
+- Domain logic and domain prompts.
+- Evaluation fixtures and product test data.
+
+## Phases
+
+1. **Now:** skills and tools shipped. Next `llm`, `prompts`, `agent`, `aiboundary`.
+2. **Then:** `files` and `excel` extras, advanced matching, mapping and currency.
+3. **Then:** evidence links and sign-off overrides.
+4. **Then:** `yoraito-ui` package and the first three components (chat, evidence, review).
+5. **Then:** release engineering and adoption across the 21 tools.

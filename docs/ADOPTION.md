@@ -37,6 +37,8 @@ Taken from the last real commit on each repository, not the docs commit.
 | `yoraito_core.redact` | Token, secret and PII redaction for logs, prompts and evidence |
 | `yoraito_core.trace` | Trace id in a context variable, outbound headers, ASGI middleware |
 | `yoraito_core.netguard` | URL and address checks for connectors, webhooks and the local API |
+| `yoraito_core.skills` | Skill manifests, loader and explainable selector |
+| `yoraito_core.tools` | Tool registry, JSON schemas, validation and audited invocation |
 
 ### Evidence
 
@@ -111,6 +113,27 @@ from yoraito_core.netguard import guard_url
 
 guard_url(user_supplied_url, resolve=True)
 ```
+
+### Skills and tools
+
+```python
+from yoraito_core.skills import SkillIndex
+from yoraito_core.tools import ToolRegistry
+
+index = SkillIndex.from_source("skills.json")
+decision = index.select("match my bank statement", inputs={"bank statement": "chase.csv"})
+decision.require(), decision.reasons, decision.ambiguous
+
+registry = ToolRegistry()
+
+@registry.tool(name="pull", description="Pull a company")
+def pull(company: str = "demo") -> dict:
+    return {"company": company}
+
+registry.invoke("pull", {"company": "demo"})
+```
+
+Use the registry for the MCP server and for direct calls, so there is one schema and one audit path.
 
 ### Audit
 
@@ -191,6 +214,9 @@ rules = to_auditor_rules(policy)
 ### yoraito-mcp (Vyom)
 
 - Continue to use `yoraito_core.mcp` packs. No duplicate server scaffold.
+- Replace the local tool registry in `common/mcp_server/tools/registry.py` with `yoraito_core.tools`,
+  and keep only pack-specific tool definitions.
+- Adopt `yoraito_core.skills` for the skill manifest so the packs and the website share one format.
 
 ## What not to move
 

@@ -114,5 +114,11 @@ Three primitives every tool was reimplementing:
 - **`yoraito_core.redact`**: token, secret and PII redaction for logs, prompts and evidence.
 - **`yoraito_core.trace`**: a trace id in a context variable, with outbound headers and ASGI middleware.
 - **`yoraito_core.netguard`**: URL and address checks for connectors, webhooks and the local API.
+- **`yoraito_core.skills`**: skill manifests, a loader and an explainable selector with input fit and
+  a confusable-skill warning.
+- **`yoraito_core.tools`**: a tool registry with JSON schemas, validation, side-effect gating and an
+  audited invocation path.
 
 The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
+The full roadmap, including open-source components and the separate UI package, is in
+[docs/ROADMAP.md](docs/ROADMAP.md).
