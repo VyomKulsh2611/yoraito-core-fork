@@ -30,6 +30,34 @@ Read `docs/GENERICITY.md` before you change an interface. Read `docs/ADOPTION.md
 5. One module per PR. `ruff check src tests` and the test suite must pass. Note the move in the changelog.
 6. No new base dependency. If a change needs one, it goes behind an extra.
 
+## Endgame and the other platforms
+
+**endgame** is the paid platform: TypeScript plus Python agents. Do not make the TypeScript app depend
+on a Python package.
+
+- Python agents: use `matching` and `matching_fields`, `audit`, `period` and `calendar`, `redact` and
+  `runlog`, `evidence` and `signoff` and `staleness`, `skills` and `tools` and `prompts`, `llm_litellm`.
+- TypeScript: adopt the JSON contracts, not the code. Evidence manifest, sign-off record, tool schema,
+  skill manifest, period keys, SSRF rules, match verdict.
+- Converge the services instead of duplicating them: `closeAuditPackage*` and `auditChainService` on
+  `core.evidence`; `approvalSeparation` on `core.signoff`; `fiscalCalendar` on `core.period`;
+  `ssrfGuard` on `core.netguard`; `advanced_matching_engine` on `core.matching`.
+- Keep tenancy, RBAC, jobs, the AI gateway and storage governance in endgame.
+
+**yoraito** is the paid TypeScript app. Same contracts, no Python dependency. Keep Postgres,
+multi-tenancy, billing and the gateway there.
+
+**yoraitowork** uses the AI runtime only if it serves finance tasks. Otherwise it stays independent.
+
+**yoraito-site** uses `@yoraito/ui` for shared components and nothing else from core.
+
+**DSWDBenchmark** uses `files`, `excel`, `currency` and `period` where it reports figures.
+**cpa-billing-mvp** uses `currency`, `mapping`, `period`, `files` and `excel`.
+**netsuite-relay** follows `core.oauth` and the NetSuite connector.
+**reedai** and **crecams** are legacy; reuse `redact`, `trace`, `files` and `netguard` if touched.
+
+Every repository now has a "Yoraito Core" section in its README or PRD with the exact list.
+
 ## Owners and order
 
 **Neeraj, recon**
