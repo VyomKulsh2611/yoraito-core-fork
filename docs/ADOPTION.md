@@ -12,6 +12,18 @@ person doing the cleanup, one repository at a time.
 3. **Keep the base install light.** Anything that pulls pandas, FastAPI, OCR, PDF parsing or a
    fuzzy-matching library goes behind an extra, never in the default dependencies.
 
+## Who owns what
+
+Taken from the last real commit on each repository, not the docs commit.
+
+| Repo | Owner |
+|---|---|
+| `core`, `sync`, `mcp`, `captable` | Vyom |
+| `recon`, `model-diff` | Neeraj |
+| `dd`, `expenses` | Mayank / mac146 |
+| `tax` | Vikash |
+| `evidence`, `covenant`, `lineage`, `reporting`, `model`, `payables`, `revenue`, `billing`, `cre`, `spend` | unassigned |
+
 ## What is new in core
 
 | Module | What it gives you |
@@ -19,6 +31,8 @@ person doing the cleanup, one repository at a time.
 | `yoraito_core.evidence` | A hash-chained manifest, a ZIP pack, an offline verifier, optional HMAC signature |
 | `yoraito_core.signoff` | An append-only sign-off ledger with stage fingerprints, separation of duties and a role floor |
 | `yoraito_core.matching` | Exact, amount-date, fuzzy and split matching with a reason and an exception list |
+| `yoraito_core.audit` | Deterministic checks on rows, with reject and flag severities |
+| `yoraito_core.policy` | Parse a skill's markdown into classification rules, actions, validation rules and an output schema |
 
 ### Evidence
 
@@ -65,9 +79,32 @@ result.matches          # left ids, right ids, kind, score, reason
 result.unmatched_left   # hand these to the exception workflow
 ```
 
+### Audit
+
+```python
+from yoraito_core.audit import audit
+
+result = audit(rows, [
+    {"type": "completeness", "field": "amount", "action_on_fail": "reject"},
+    {"type": "date_valid", "field": "date", "action_on_fail": "reject"},
+    {"type": "duplicates", "field": "reference"},
+    {"type": "sum", "field": "amount", "parameters": {"expected": 125000}, "action_on_fail": "reject"},
+])
+result.passed, result.violations, result.warnings
+```
+
+### Policy
+
+```python
+from yoraito_core.policy import parse_skill_markdown, to_auditor_rules
+
+policy = parse_skill_markdown(skill_md)
+rules = to_auditor_rules(policy)
+```
+
 ## Repo by repo
 
-### yoraito-recon
+### yoraito-recon (Neeraj)
 
 - Delete `src/yoraito_recon/evidence.py`. Replace it with `yoraito_core.evidence`; keep the data it
   reads (`get_sources`, `get_match_groups`, `get_exceptions`) and the product-specific record types.
@@ -78,7 +115,7 @@ result.unmatched_left   # hand these to the exception workflow
   to `yoraito_core.storage` and `yoraito_core.paths`.
 - Replace `mcp_server.py` with `yoraito_core.mcp.create_server`; keep the `recon_*` tool definitions.
 
-### yoraito-dd
+### yoraito-dd (Mayank / mac146)
 
 - Replace `src/yoraito_dd/signoff.py` with `yoraito_core.signoff`. Keep the stage list, labels and
   role ranks in the product; pass the stage state and the preparer into `decide`.
@@ -89,36 +126,36 @@ result.unmatched_left   # hand these to the exception workflow
 - Replace `mcp_server.py` with `yoraito_core.mcp`.
 - Keep the sector packs. They are product content.
 
-### yoraito-model-diff
+### yoraito-model-diff (Neeraj)
 
 - Replace the HMAC review in `src/yoraito_model_diff/review.py` with `yoraito_core.signoff`. Keep
   the review UI, the change classification and the workbook parsing.
 - Export evidence through `yoraito_core.evidence` when a review is signed.
 - Use `yoraito_core.paths` and `yoraito_core.mcp`.
 
-### yoraito-tax
+### yoraito-tax (Vikash)
 
 - Keep the tax forms and calculations.
 - Move `storage.py` to `yoraito_core.storage` plus a product schema.
 - Replace `mcp_server.py` with `yoraito_core.mcp`.
 
-### yoraito-captable
+### yoraito-captable (Vyom)
 
 - Keep the cap table maths.
 - Move `storage.py` and `mcp_server.py` the same way as tax.
 
-### yoraito-expenses
+### yoraito-expenses (Mayank / mac146)
 
 - Keep OCR and the approval UI.
 - Move path handling to `yoraito_core.paths`; use `yoraito_core.storage` for the tables.
 - PDF and OCR helpers stay in the product until they are shared by a second tool.
 
-### yoraito-sync
+### yoraito-sync (Vyom)
 
 - Already on core. Remove any local copies of path, rate-limit or secret handling.
 - If a sync produces a deliverable, write it through `yoraito_core.evidence`.
 
-### yoraito-mcp
+### yoraito-mcp (Vyom)
 
 - Continue to use `yoraito_core.mcp` packs. No duplicate server scaffold.
 
@@ -137,8 +174,8 @@ framework.
 | Source | Where it goes | Why |
 |---|---|---|
 | `agents/src/workflow/reconciliation/matching/advanced_matching_engine.py` | `yoraito_core.matching` (dataframe extra) | Six strategies: exact, amount/date, fuzzy, split, date variance, composite. Mature and tested. |
-| `agents/src/workflow/auditor/deterministic_auditor.py` | `yoraito_core.audit` | Range, pattern, duplicate, completeness, date and sum checks on a dataset. |
-| `agents/src/workflow/policy/policy_parser.py` | `yoraito_core.policy` | Turns written finance policy into testable rules. |
+| `agents/src/workflow/auditor/deterministic_auditor.py` | `yoraito_core.audit` | **Ported.** Range, pattern, duplicate, completeness, date, sum and sum-match checks. |
+| `agents/src/workflow/policy/policy_parser.py` | `yoraito_core.policy` | **Ported.** Parses a skill into rules, actions, validation and output schema. |
 | `backend/src/services/closeAuditPackagePure.ts`, `closeAuditPackageZipService.ts` | `yoraito_core.evidence` | The close audit package layout, ZIP structure and contents. |
 | `backend/src/services/auditChainService.ts`, `evidenceArchiveService.ts` | `yoraito_core.evidence` | Chain verification and archive rules. |
 | `backend/src/services/approvalSeparation.ts`, `approvalsQueuePure.ts` | `yoraito_core.signoff` | Self-approval and override rules. |
@@ -159,10 +196,12 @@ framework.
 
 ## Order
 
-1. Evidence in recon and DD.
-2. Sign-off in DD and model-diff.
-3. Matching in recon and DD.
-4. Storage, MCP and OAuth sweep across tax, captable, recon and DD.
-5. `files` and `audit` offered as extras, then adopted.
+1. Neeraj: evidence and matching in recon.
+2. Mayank: sign-off and evidence in DD.
+3. Neeraj: sign-off in model-diff.
+4. Vyom: storage, MCP and OAuth sweep in tax, captable and recon.
+5. Mayank: paths and storage in expenses.
+6. Vikash: storage and MCP in tax.
+7. Core: a `files` extra (xlsx and CSV readers) and a `lineage` helper, then adopt them.
 
 One module per PR. Do not combine the sweep with a feature.

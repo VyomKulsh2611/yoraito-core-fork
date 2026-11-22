@@ -106,5 +106,9 @@ Three primitives every tool was reimplementing:
   stage reopens when anything upstream changes. Separation of duties and a role floor are enforced.
 - **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with a reason on every
   match and every unmatched record returned for the exception workflow.
+- **`yoraito_core.audit`**: deterministic checks on rows (range, pattern, duplicates, completeness,
+  dates, sums) with reject and flag severities.
+- **`yoraito_core.policy`**: parse a skill's markdown into classification rules, actions, validation
+  rules and an output schema.
 
 The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).

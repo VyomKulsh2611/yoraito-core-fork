@@ -1,0 +1,59 @@
+from decimal import Decimal
+
+from yoraito_core.audit import audit
+
+
+ROWS = [
+    {"id": "1", "amount": "100.00", "date": "2026-01-05", "ref": "A"},
+    {"id": "2", "amount": "250.50", "date": "2026-01-06", "ref": "B"},
+    {"id": "3", "amount": "", "date": "not-a-date", "ref": "A"},
+]
+
+
+def test_completeness_and_range():
+    result = audit(ROWS, [
+        {"type": "completeness", "field": "amount", "action_on_fail": "reject"},
+        {"type": "range", "field": "amount", "parameters": {"min": 0, "max": 1000}, "action_on_fail": "reject"},
+    ])
+    assert not result.passed
+    assert any(f.field == "amount" and f.row == 2 for f in result.violations)
+
+
+def test_duplicates():
+    result = audit(ROWS, [{"type": "duplicates", "field": "ref", "action_on_fail": "reject"}])
+    assert not result.passed
+    assert result.violations[0].row == 2
+
+
+def test_pattern_and_date():
+    result = audit(ROWS, [
+        {"type": "pattern", "field": "id", "parameters": {"pattern": r"^\d+$"}, "action_on_fail": "reject"},
+        {"type": "date_valid", "field": "date", "action_on_fail": "reject"},
+    ])
+    assert not result.passed
+    assert any(f.field == "date" and f.row == 2 for f in result.violations)
+
+
+def test_sum_and_tolerance():
+    rows = [{"amount": "10.00"}, {"amount": "20.00"}]
+    assert audit(rows, [{"type": "sum", "field": "amount", "parameters": {"expected": 30}}]).passed
+    assert not audit(rows, [{"type": "sum", "field": "amount", "parameters": {"expected": 30.5}, "action_on_fail": "reject"}]).passed
+
+
+def test_sum_match():
+    rows = [{"debits": "10", "credits": "10"}, {"debits": "5", "credits": "6"}]
+    result = audit(rows, [{"type": "sum_match", "parameters": {"left": ["debits"], "right": ["credits"]}, "action_on_fail": "reject"}])
+    assert not result.passed
+    assert result.violations[0].row == 1
+
+
+def test_warning_does_not_fail():
+    result = audit(ROWS, [{"type": "pattern", "field": "id", "parameters": {"pattern": r"^Z"}, "action_on_fail": "flag"}])
+    assert result.passed
+    assert result.summary["warnings"] == 3
+
+
+def test_unknown_rule_is_a_warning():
+    result = audit(ROWS, [{"type": "not_a_rule"}])
+    assert result.passed
+    assert result.warnings
