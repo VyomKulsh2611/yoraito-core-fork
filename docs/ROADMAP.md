@@ -80,7 +80,7 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 - [x] `matching`: exact, amount/date, fuzzy, split, plus opt-in date-variance and composite passes,
       and `matching_table` for rows or a pandas DataFrame via `to_dict("records")`.
 - [x] `matching_verdict`: one-sided match detection.
-- [ ] `matching`: `reconciliation_analyzer.py`.
+- [x] `matching`: reconciliation analyzer and exception aging.
 - [x] `consolidation` part one: mapping precedence, currency balances, FX rates.
 - [x] `fx`: rate provider interface.
 - [x] `staleness`: approved set fingerprints and comparison, from `consolidationApproval*`.
@@ -89,28 +89,27 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 - [x] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
       `bank_statement_parser.py` (700), PDF and spreadsheet contexts.
 - [x] `excel` extra: workbook generation from `excel_formula_builder.py` (503), literal-cell helper.
-- [ ] `period`: holiday sets per country, close calendars from `closeCalendarPure.ts`.
+- [x] `period`: country holidays and close calendars.
 
 ## Next: evidence and sign-off
 
 - [x] Evidence links between a record and its support, from `closeTaskEvidence*` and
       `reconAuditPackPure.ts`.
-- [ ] Close package index and archive rules from `closeAuditPackagePure.ts` (238) and
-      `closeAuditPackageZip*`.
+- [x] Close package sections, links and archive validation.
 - [x] Sign-off override with a reason and a manager role.
 - [x] Certification gate across required stages, with reopen on change.
-- [ ] Remaining policy rules from `approvalSeparation.ts` (138) and `approvalsQueuePure.ts`.
-      The core rules are in `signoff`; the product permission model stays in the product.
-- [ ] `signoff`: role matrices, delegated approval, dual control.
+- [x] Core approval rules: stage roles, dual control, delegation and override. The product
+      permission model stays in the product.
+- [x] `signoff`: stage role matrix, delegated approval, dual control.
 
 ## Next: security and operations
 
-- [ ] `crypto`: envelope encryption with a key provider interface. Source: `encryption_service.py`.
-- [ ] `netguard`: an httpx transport that re-checks the connected IP (DNS rebinding).
-- [ ] `ratelimit`: a token bucket shared by process and disk, not just per instance.
-- [ ] `idempotency`: a key store for connector writes and sync runs.
-- [ ] Release engineering: SBOM, signed wheels, `pip-audit`, `bandit`, `semgrep`, secret scanning,
-      Dependabot, CodeQL.
+- [x] `crypto`: envelope encryption with a key provider interface.
+- [x] `netguard`: a guarded HTTP client that checks and resolves before every request.
+- [x] `ratelimit`: a SQLite token bucket shared by process and disk.
+- [x] `idempotency`: a SQLite key store for writes and runs.
+- [x] Release engineering: CI, build, wheel smoke test, CycloneDX SBOM, Dependabot, release workflow.
+      PyPI publication waits for the trusted publisher and a tag.
 
 ## Open-source components to adopt or wrap
 
@@ -145,14 +144,14 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 
 Components worth sharing, from `endgame/frontend` and `yoraito-site`:
 
-- [ ] Chat: message list, streaming text, tool-call cards, citation chips, stop and retry.
-- [ ] Evidence: manifest viewer, hash and chain status, file list, verifier result.
-- [ ] Review: sign-off panel, approval history, reopen banner, comment threads.
-- [ ] Data: virtualised grid with drill-down, column mapping table, exception triage.
-- [ ] Files: drop zone, parse status, schema preview, error repair.
-- [ ] Calendar: period selector, close calendar, working-day display.
-- [ ] Charts: KPI cards, variance waterfall, trend lines.
-- [ ] Shell: app layout, navigation, empty states, toasts.
+- [x] Chat: message list, streaming text, tool-call cards, citation chips, stop and retry.
+- [x] Evidence: manifest viewer, hash and chain status, file list, verifier result.
+- [x] Review: sign-off panel, approval history, reopen banner, comment threads.
+- [x] Data: virtualised grid with drill-down, column mapping table, exception triage.
+- [x] Files: drop zone, parse status, schema preview, error repair.
+- [x] Calendar: period selector, close calendar, working-day display.
+- [x] Charts: KPI cards, variance waterfall, trend lines.
+- [x] Shell: app layout, navigation, empty states, toasts.
 
 Stack: React, TypeScript, Tailwind, Radix or shadcn, TanStack Query and Table, Recharts, zod,
 react-dropzone, SheetJS and papaparse. Publish as `@yoraito/ui`, versioned independently.

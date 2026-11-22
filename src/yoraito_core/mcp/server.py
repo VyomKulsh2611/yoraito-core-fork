@@ -27,6 +27,49 @@ def create_server(name: str, instructions: str, version: str = "") -> MCPServer:
     return MCPServer(name=name, instructions=instructions, version=version)
 
 
+_TOOL_TYPES = {"string": str, "number": float, "integer": int, "boolean": bool, "object": dict, "array": list}
+
+
+def register_registry(server: MCPServer, registry, audit: ToolAudit | None = None,
+                      allow_side_effects: bool = False) -> list[str]:
+    """Expose every tool in a :class:`yoraito_core.tools.ToolRegistry` on an MCP server.
+
+    The handler keeps the registry's schema, validation, redaction and side-effect gate. One
+    definition then serves MCP, direct calls and the agent.
+    """
+    def make(tool):
+        def handler(**kwargs):
+            def on_call(call):
+                if audit is not None:
+                    audit.record(call.name, call.arguments, "ok" if call.ok else "error",
+                                 datetime.now(timezone.utc), summary=call.summary, error=call.error)
+            result = registry.invoke(tool.name, kwargs, allow_side_effects=allow_side_effects, on_call=on_call)
+            if not result.ok:
+                raise ToolError(result.error)
+            return jsonable(result.value)
+
+        properties = (tool.parameters or {}).get("properties", {}) or {}
+        required = set((tool.parameters or {}).get("required", []) or [])
+        parameters = []
+        for name, spec in properties.items():
+            if not name.isidentifier():
+                raise ValueError(f"tool {tool.name!r}: argument {name!r} is not a Python identifier")
+            annotation = _TOOL_TYPES.get((spec or {}).get("type"), str)
+            default = inspect.Parameter.empty if name in required else None
+            parameters.append(inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                                                default=default, annotation=annotation))
+        handler.__signature__ = inspect.Signature(parameters)
+        handler.__name__ = tool.name
+        handler.__doc__ = tool.description
+        return handler
+
+    names = []
+    for tool in registry.all():
+        server.add_tool(make(tool), name=tool.name, description=tool.description)
+        names.append(tool.name)
+    return names
+
+
 def _summary(result) -> str:
     if isinstance(result, dict):
         parts = []

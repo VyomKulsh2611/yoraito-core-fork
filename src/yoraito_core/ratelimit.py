@@ -47,3 +47,69 @@ class RateLimiter:
                     return waited
             self.sleep(wait)
             waited += wait
+
+
+class SqliteTokenBucket:
+    """A token bucket shared by process and disk.
+
+    Use it for a connector, a webhook or a local API when two processes can act for the same account.
+    ``rate`` is tokens per second; ``burst`` is the bucket size. The bucket refills on read, so a
+    crashed process does not lose the state.
+    """
+
+    def __init__(self, path: str, rate: float, burst: float, clock: Callable[[], float] = time.time) -> None:
+        if rate <= 0 or burst <= 0:
+            raise ValueError("rate and burst must be positive")
+        self.path = str(path)
+        self.rate = float(rate)
+        self.burst = float(burst)
+        self.clock = clock
+        self._init()
+
+    def _connect(self):
+        import sqlite3
+        connection = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
+        connection.execute("PRAGMA busy_timeout=5000")
+        return connection
+
+    def _init(self) -> None:
+        connection = self._connect()
+        try:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS buckets (key TEXT PRIMARY KEY, tokens REAL NOT NULL, updated REAL NOT NULL)"
+            )
+        finally:
+            connection.close()
+
+    def allow(self, key: str, cost: float = 1.0) -> bool:
+        connection = self._connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            now = self.clock()
+            row = connection.execute("SELECT tokens, updated FROM buckets WHERE key = ?", (key,)).fetchone()
+            tokens = min(self.burst, row[0] + (now - row[1]) * self.rate) if row else self.burst
+            allowed = tokens >= cost
+            if allowed:
+                tokens -= cost
+            connection.execute(
+                "INSERT INTO buckets (key, tokens, updated) VALUES (?, ?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET tokens = excluded.tokens, updated = excluded.updated",
+                (key, tokens, now),
+            )
+            connection.execute("COMMIT")
+            return allowed
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+
+    def retry_after(self, key: str, cost: float = 1.0) -> float:
+        connection = self._connect()
+        try:
+            now = self.clock()
+            row = connection.execute("SELECT tokens, updated FROM buckets WHERE key = ?", (key,)).fetchone()
+            tokens = min(self.burst, row[0] + (now - row[1]) * self.rate) if row else self.burst
+            return 0.0 if tokens >= cost else (cost - tokens) / self.rate
+        finally:
+            connection.close()

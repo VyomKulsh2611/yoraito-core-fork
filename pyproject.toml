@@ -1,7 +1,19 @@
 [project]
 name = "yoraito-core"
-version = "0.1.0.dev0"
-description = "Shared foundation for Yoraito's local-first finance tools: secrets, local API guard, snapshot storage, normalized ledger, connectors."
+version = "0.2.0"
+description = "Shared foundation for Yoraito's local-first finance tools: storage, connectors, evidence, sign-off, matching, audit and AI runtime."
+authors = [{ name = "Yoraito", email = "engineering@yoraito.ai" }]
+keywords = ["finance", "accounting", "reconciliation", "audit", "local-first", "ai"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial :: Accounting",
+]
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
@@ -18,6 +30,12 @@ dependencies = [
     "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 
+[project.urls]
+Homepage = "https://yoraito.ai/labs"
+Documentation = "https://github.com/YoraitoAI/yoraito-core/tree/main/docs"
+Source = "https://github.com/YoraitoAI/yoraito-core"
+Issues = "https://github.com/YoraitoAI/yoraito-core/issues"
+
 [project.optional-dependencies]
 exchange = ["uvicorn>=0.30"]
 # MCP servers (yoraito_core.mcp.create_server / audited); the official MCP Python SDK, MIT.
@@ -30,6 +48,8 @@ excel = ["openpyxl>=3.1"]
 llm = ["litellm>=1.50"]
 # Optional SQL parser for sqlguard (instead of the regex checks).
 sqlguard = ["sqlglot>=25"]
+# Country holidays for close calendars (yoraito_core.calendar).
+period = ["holidays>=0.60"]
 
 [project.scripts]
 # TallyPrime as MCP tools over stdio (needs the mcp extra). YoraitoWork starts it for connector.tally.*.
@@ -40,7 +60,7 @@ yoraito-tally-mcp = "yoraito_core.connectors.tally.mcp_pack:main"
 tally = "yoraito_core.connectors.tally.mcp_pack:register"
 
 [dependency-groups]
-dev = ["pytest>=8", "mcp>=2.3,<3"]
+dev = ["pytest>=8", "ruff>=0.6", "build>=1.2", "mcp>=2.3,<3"]
 
 [build-system]
 requires = ["hatchling>=1.24"]

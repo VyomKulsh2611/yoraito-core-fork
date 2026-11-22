@@ -140,6 +140,9 @@ class ToolRegistry:
             return function
         return decorate
 
+    def all(self) -> list[Tool]:
+        return list(self._tools.values())
+
     def get(self, name: str) -> Tool:
         try:
             return self._tools[name]

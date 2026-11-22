@@ -22,3 +22,18 @@ def test_limits_are_per_realm(clock):
     limiter.acquire("a")
     limiter.acquire("a")
     assert limiter.acquire("b") == 0
+
+
+def test_sqlite_token_bucket(tmp_path):
+    from yoraito_core.ratelimit import SqliteTokenBucket
+
+    now = [1000.0]
+    bucket = SqliteTokenBucket(str(tmp_path / "b.db"), rate=1.0, burst=2.0, clock=lambda: now[0])
+    assert bucket.allow("acct") is True
+    assert bucket.allow("acct") is True
+    assert bucket.allow("acct") is False
+    assert bucket.retry_after("acct") == 1.0
+    now[0] += 1.0
+    assert bucket.allow("acct") is True
+    other = SqliteTokenBucket(str(tmp_path / "b.db"), rate=1.0, burst=2.0, clock=lambda: now[0])
+    assert other.retry_after("acct") == 1.0

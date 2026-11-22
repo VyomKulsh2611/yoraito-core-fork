@@ -113,3 +113,35 @@ def test_custom_roles_and_override(tmp_path):
             book.decide("x", state, "approved", actor="b", role="staff")
         record = book.override("x", state, actor="c", role="chief", reason="signed outside the tool")
         assert "OVERRIDE" in record["comment"]
+
+
+def test_dual_control_and_stage_roles(tmp_path):
+    with SignoffLedger(tmp_path / "d.db", required_approvals={"close": 2},
+                       stage_roles={"close": "manager"}) as book:
+        state = {"tb": "v1"}
+        book.decide("close", state, "approved", actor="raj", role="manager")
+        assert book.status("close", state)["status"] == "pending"
+        assert book.status("close", state)["approvals"] == 1
+        book.decide("close", state, "approved", actor="raj", role="manager")
+        assert book.status("close", state)["approvals"] == 1
+        book.decide("close", state, "approved", actor="sam", role="owner")
+        status = book.status("close", state)
+        assert status["status"] == "signed_off"
+        assert status["approvers"] == ["raj", "sam"]
+        assert book.gate({"close": state})["ok"]
+
+
+def test_stage_role_floor(tmp_path):
+    with ledger(tmp_path, stage_roles={"close": "manager"}) as book:
+        with pytest.raises(RoleError):
+            book.decide("close", {"v": 1}, "approved", actor="r", role="reviewer")
+
+
+def test_delegation_is_recorded(tmp_path):
+    with ledger(tmp_path) as book:
+        state = {"v": 1}
+        record = book.delegate("close", state, actor="ana", role="analyst", to="raj", reason="on leave")
+        assert record["action"] == "delegated"
+        assert record["subject"] == "to:raj"
+        with pytest.raises(ValueError):
+            book.delegate("close", state, actor="ana", role="analyst", to="", reason="x")

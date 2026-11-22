@@ -140,3 +140,9 @@ The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
 The full roadmap, including open-source components and the separate UI package, is in
 [docs/ROADMAP.md](docs/ROADMAP.md). The genericity contract for every module is in
 [docs/GENERICITY.md](docs/GENERICITY.md).
+
+## A reference close
+
+`examples/reference_close.py` runs one close end to end with the library: match two sources,
+analyse the result, age an exception, sign off and produce a validated package. It is the shortest
+way to see the intended composition.

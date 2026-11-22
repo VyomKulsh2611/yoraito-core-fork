@@ -38,6 +38,12 @@ business.
 | `excel` | Rows of dicts | Header, freeze, filter, widths; product layouts stay in the product |
 | `redact` | `RedactionPolicy` | Patterns, PII toggles, placeholder |
 | `trace`, `netguard`, `runlog`, `eval`, `staleness` | No data shape | Behaviour is configured by arguments |
+| `calendar` | `CloseTask` | Any `FiscalCalendar` scheme and holiday set |
+| `close_package` | Sections, files, records | Required sections are arguments |
+| `recon_analysis` | Result objects | Works on both matchers; thresholds are arguments |
+| `crypto` | Envelope format | `KeyProvider`: static, environment, KMS later |
+| `idempotency` | Key and JSON value | TTL and path are arguments |
+| `ratelimit.SqliteTokenBucket` | Key, rate, burst | Shared by processes; clock is injectable |
 
 ## Extending, with examples
 

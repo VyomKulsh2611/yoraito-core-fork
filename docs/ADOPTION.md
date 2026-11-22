@@ -43,6 +43,13 @@ Taken from the last real commit on each repository, not the docs commit.
 | `yoraito_core.matching_fields` | Match any two record sets by named fields and custom scorers |
 | `yoraito_core.matching_verdict` | Detect rows marked matched that only carry one side |
 | `yoraito_core.staleness` | Compare an approved set with the current set |
+| `yoraito_core.close_package` | Close package sections and archive validation |
+| `yoraito_core.recon_analysis` | Match analysis and exception aging |
+| `yoraito_core.calendar` | Close calendars and country holidays |
+| `yoraito_core.crypto` | Envelope encryption with a key provider |
+| `yoraito_core.idempotency` | A shared idempotency key store |
+| `yoraito_core.ratelimit.SqliteTokenBucket` | A token bucket shared across processes |
+| `yoraito_core.mcp.server.register_registry` | Expose a tool registry on an MCP server |
 | `yoraito_core.llm` | OpenAI-compatible and Anthropic client, retries, tools, JSON, usage and cost |
 | `yoraito_core.llm_litellm` | Optional LiteLLM adapter for provider breadth (extra `llm`) |
 | `yoraito_core.aiboundary` | Allowlists, token and spend ceilings, redaction |

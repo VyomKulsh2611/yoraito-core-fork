@@ -37,3 +37,27 @@ def test_same_origin():
     assert same_origin("https://example.com/a", "https://example.com:443/b")
     assert not same_origin("https://example.com", "http://example.com")
     assert not same_origin("https://a.example.com", "https://b.example.com")
+
+
+def test_guarded_client_preflight():
+    from yoraito_core.netguard import GuardedClient
+
+    class Fake:
+        def __init__(self):
+            self.calls = []
+
+        def request(self, method, url, **kwargs):
+            self.calls.append((method, url))
+            return {"ok": True}
+
+    fake = Fake()
+    client = GuardedClient(client=fake)
+    assert client.get("https://example.com/data")["ok"] is True
+    assert fake.calls == [("GET", "https://example.com/data")]
+    try:
+        client.get("http://127.0.0.1:8080")
+    except BlockedUrl:
+        pass
+    else:
+        raise AssertionError("expected BlockedUrl")
+    assert len(fake.calls) == 1

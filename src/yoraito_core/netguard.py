@@ -117,3 +117,45 @@ def same_origin(a: str, b: str) -> bool:
         port = parts.port or (443 if parts.scheme == "https" else 80)
         return (parts.scheme.lower(), (parts.hostname or "").lower(), port)
     return norm(left) == norm(right)
+
+
+class GuardedClient:
+    """An httpx client that refuses a blocked URL before it connects.
+
+    The check runs on every request and, by default, resolves the hostname immediately before the
+    call. A DNS answer can still change between the check and the connection; for a hardened
+    deployment, pin the resolved address or add a transport that inspects the connected peer.
+    """
+
+    def __init__(self, allow_private: bool = False, resolve: bool = True, client=None,
+                 timeout: float = 30.0) -> None:
+        self.allow_private = allow_private
+        self.resolve = resolve
+        self.timeout = timeout
+        self._client = client
+
+    def _get_client(self):
+        if self._client is None:
+            import httpx
+            self._client = httpx.Client(timeout=self.timeout)
+        return self._client
+
+    def request(self, method: str, url: str, **kwargs):
+        check_url(url, allow_private=self.allow_private, resolve=self.resolve).require()
+        return self._get_client().request(method, url, **kwargs)
+
+    def get(self, url: str, **kwargs):
+        return self.request("GET", url, **kwargs)
+
+    def post(self, url: str, **kwargs):
+        return self.request("POST", url, **kwargs)
+
+    def close(self) -> None:
+        if self._client is not None and hasattr(self._client, "close"):
+            self._client.close()
+
+    def __enter__(self) -> "GuardedClient":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()

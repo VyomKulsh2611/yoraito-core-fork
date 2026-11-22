@@ -1,0 +1,19 @@
+Yoraito Core includes or depends on the following third-party software.
+
+- cryptography (Apache-2.0 / BSD-3-Clause)
+- duckdb (MIT)
+- httpx (BSD-3-Clause)
+- keyring (MIT)
+- pyarrow (Apache-2.0)
+- starlette (BSD-3-Clause)
+- pytz (MIT)
+- tzdata (Apache-2.0)
+- uvicorn (BSD-3-Clause), optional
+- mcp (MIT), optional
+- openpyxl (MIT), optional
+- pypdf (BSD-3-Clause), optional
+- litellm (MIT), optional
+- sqlglot (MIT), optional
+- holidays (Apache-2.0), optional
+
+The Yoraito name and logo are not licensed with the code. See TRADEMARK.md.

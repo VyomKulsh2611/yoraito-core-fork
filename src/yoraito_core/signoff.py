@@ -28,7 +28,7 @@ from typing import Any, Iterable
 DEFAULT_ROLE_RANK = {"viewer": 10, "analyst": 20, "reviewer": 30, "manager": 40, "owner": 50}
 # Kept for callers that imported it. New code passes ``role_ranks`` to the ledger.
 ROLE_RANK = DEFAULT_ROLE_RANK
-ACTIONS = {"submitted", "approved", "rejected", "edited", "reopened"}
+ACTIONS = {"submitted", "approved", "rejected", "edited", "reopened", "delegated"}
 GENESIS = "0" * 64
 
 
@@ -56,7 +56,9 @@ class SignoffLedger:
     def __init__(self, path: str | Path, key: bytes | None = None,
                  min_approval_role: str = "reviewer",
                  role_ranks: dict[str, int] | None = None,
-                 override_role: str = "manager") -> None:
+                 override_role: str = "manager",
+                 stage_roles: dict[str, str] | None = None,
+                 required_approvals: int | dict[str, int] = 1) -> None:
         self.role_ranks = dict(role_ranks or DEFAULT_ROLE_RANK)
         if min_approval_role not in self.role_ranks:
             raise ValueError(f"unknown role: {min_approval_role}")
@@ -66,6 +68,11 @@ class SignoffLedger:
         self.key = key
         self.min_approval_role = min_approval_role
         self.override_role = override_role
+        self.stage_roles = dict(stage_roles or {})
+        for stage, role in self.stage_roles.items():
+            if role not in self.role_ranks:
+                raise ValueError(f"unknown role for stage {stage!r}: {role!r}")
+        self.required_approvals = required_approvals
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.execute(
@@ -148,8 +155,9 @@ class SignoffLedger:
                subject: str | None = None, preparer: str | None = None,
                comment: str = "") -> dict:
         if action == "approved":
-            if self.role_ranks.get(role, 0) < self.role_ranks[self.min_approval_role]:
-                raise RoleError(f"{role!r} cannot approve; {self.min_approval_role!r} or above is required")
+            floor = self.stage_roles.get(stage, self.min_approval_role)
+            if self.role_ranks.get(role, 0) < self.role_ranks[floor]:
+                raise RoleError(f"{role!r} cannot approve {stage!r}; {floor!r} or above is required")
             if preparer and actor == preparer:
                 raise SeparationOfDutiesError("the preparer cannot approve the same stage")
         return self._append(stage, action, actor, role, state, subject=subject,
@@ -165,16 +173,30 @@ class SignoffLedger:
         return self._append(stage, "approved", actor, role, state, subject=subject,
                             preparer=preparer, comment="OVERRIDE: " + str(reason).strip())
 
+    def _required(self, stage: str) -> int:
+        if isinstance(self.required_approvals, dict):
+            return max(1, int(self.required_approvals.get(stage, 1)))
+        return max(1, int(self.required_approvals))
+
     def status(self, stage: str, state: Any) -> dict:
         rows = self._rows(stage)
         current = fingerprint(stage, state)
+        required = self._required(stage)
         if not rows:
             return {"stage": stage, "status": "draft", "actor": None, "at": None,
-                    "stale": False, "fingerprint": current}
+                    "stale": False, "fingerprint": current,
+                    "approvals": 0, "required_approvals": required, "approvers": []}
         last = rows[-1]
         stale = last["fingerprint"] != current
+        approvers = sorted({row["actor"] for row in rows
+                            if row["action"] == "approved" and row["fingerprint"] == current})
         if last["action"] == "approved":
-            status = "reopened" if stale else "signed_off"
+            if stale:
+                status = "reopened"
+            elif len(approvers) >= required:
+                status = "signed_off"
+            else:
+                status = "pending"
         elif last["action"] == "rejected":
             status = "rejected"
         else:
@@ -186,6 +208,9 @@ class SignoffLedger:
             "at": last["created_at"],
             "stale": stale,
             "fingerprint": current,
+            "approvals": len(approvers),
+            "required_approvals": required,
+            "approvers": approvers,
         }
 
     def gate(self, requirements: dict[str, Any], required: Iterable[str] | None = None) -> dict:
@@ -198,6 +223,15 @@ class SignoffLedger:
         blocking = [stage for stage in required
                     if statuses.get(stage, {}).get("status") != "signed_off"]
         return {"ok": not blocking, "blocking": blocking, "statuses": statuses}
+
+    def delegate(self, stage: str, state: Any, actor: str, role: str, to: str,
+                 reason: str, subject: str | None = None) -> dict:
+        if not str(to or "").strip():
+            raise ValueError("delegation needs a recipient")
+        if not str(reason or "").strip():
+            raise ValueError("delegation needs a reason")
+        return self._append(stage, "delegated", actor, role, state,
+                            subject=f"to:{to}", comment=str(reason).strip())
 
     def history(self, stage: str | None = None) -> list[dict]:
         return [dict(row) for row in self._rows(stage)]
