@@ -107,7 +107,7 @@ Three primitives every tool was reimplementing:
 - **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with a reason on every
   match and every unmatched record returned for the exception workflow.
 - **`yoraito_core.audit`**: deterministic checks on rows (range, pattern, duplicates, completeness,
-  dates, sums) with reject and flag severities.
+  dates, sums) with reject and flag severities, plus a silent-zero detector.
 - **`yoraito_core.policy`**: parse a skill's markdown into classification rules, actions, validation
   rules and an output schema.
 - **`yoraito_core.period`**: period keys, fiscal years, working days, holidays and due dates.

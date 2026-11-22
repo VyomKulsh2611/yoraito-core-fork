@@ -57,3 +57,25 @@ def test_unknown_rule_is_a_warning():
     result = audit(ROWS, [{"type": "not_a_rule"}])
     assert result.passed
     assert result.warnings
+
+
+def test_silent_zero_rows():
+    from yoraito_core.audit import silent_zero_rows
+
+    rows = [
+        {"hours": "8", "amount": "0"},
+        {"hours": "8", "amount": None},
+        {"hours": "0", "amount": "0"},
+        {"hours": None, "amount": "500"},
+        {"hours": "4", "amount": "400"},
+    ]
+    flagged = silent_zero_rows(rows)
+    assert len(flagged) == 2
+    assert all(float(row["hours"]) > 0 for row in flagged)
+
+
+def test_silent_zero_needs_columns():
+    from yoraito_core.audit import silent_zero_rows
+
+    assert silent_zero_rows([{"note": "x", "amount": 0}]) == []
+    assert silent_zero_rows([], "amount", "hours") == []

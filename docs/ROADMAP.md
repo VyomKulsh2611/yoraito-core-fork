@@ -83,7 +83,7 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 - [ ] `consolidation` part two: approval staleness from `consolidationApproval*`, and a rate provider
       interface behind `fx_rate_lookup.py`.
 - [x] `sqlguard`: read-only and period-bound SQL checks.
-- [ ] `audit`: silent-zero rows from `output_guard.py`.
+- [x] `audit`: silent-zero rows from `output_guard.py`.
 - [x] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
       `bank_statement_parser.py` (700), PDF and spreadsheet contexts.
 - [x] `excel` extra: workbook generation from `excel_formula_builder.py` (503), literal-cell helper.

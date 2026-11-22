@@ -173,3 +173,37 @@ def audit(rows: list[dict], rules: list[dict]) -> AuditResult:
         "warnings": len(result.warnings),
     }
     return result
+
+
+_AMOUNT_COL = re.compile(r"(?:^|_)(amount|line_amount|total_amount|charge|line_total)(?:$|_)", re.IGNORECASE)
+_QTY_COL = re.compile(r"(?:^|_)(hours?|qty|quantity|units?|count)(?:$|_|s$)", re.IGNORECASE)
+
+
+def _first_column(columns: Iterable[str], pattern: re.Pattern) -> str | None:
+    for name in columns:
+        if pattern.search(str(name)):
+            return name
+    return None
+
+
+def silent_zero_rows(rows: list[dict], amount_column: str | None = None,
+                     quantity_column: str | None = None) -> list[dict]:
+    """Rows with a positive quantity and a zero or missing amount.
+
+    This is the invoice failure that looks like a valid zero: hours worked, rate not matched, amount
+    quietly set to 0. Summary rows and genuinely zero-quantity rows are not flagged.
+    """
+    if not rows:
+        return []
+    columns = list(rows[0].keys())
+    amount_column = amount_column or _first_column(columns, _AMOUNT_COL)
+    quantity_column = quantity_column or _first_column(columns, _QTY_COL)
+    if not amount_column or not quantity_column:
+        return []
+    flagged = []
+    for row in rows:
+        quantity = _number(row.get(quantity_column))
+        amount = _number(row.get(amount_column))
+        if quantity is not None and quantity > 0 and (amount is None or amount == 0):
+            flagged.append(row)
+    return flagged
