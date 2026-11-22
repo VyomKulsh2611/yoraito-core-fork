@@ -173,3 +173,10 @@ react-dropzone, SheetJS and papaparse. Publish as `@yoraito/ui`, versioned indep
 3. **Then:** evidence links and sign-off overrides.
 4. **Then:** `yoraito-ui` package and the first three components (chat, evidence, review).
 5. **Then:** release engineering and adoption across the 21 tools.
+
+## Adoption
+
+- [ ] Migrate recon and DD as the reference PRs.
+- [ ] Migrate the remaining tools.
+- Blocked on: core repository visibility, PyPI trusted publishing and an npm token. See
+  `docs/TEAM-EMAIL.md`.

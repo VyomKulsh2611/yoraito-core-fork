@@ -1,7 +1,7 @@
 # Adopting Yoraito Core
 
-This is the working list for moving the shared parts of the tools into core. It is written for the
-person doing the cleanup, one repository at a time.
+Core 0.2.0, commit `8586c6a`. This is the working list for moving the shared parts of the tools
+into core. It is written for the person doing the cleanup, one repository at a time.
 
 ## Three rules
 
