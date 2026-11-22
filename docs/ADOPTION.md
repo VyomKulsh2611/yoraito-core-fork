@@ -1,0 +1,168 @@
+# Adopting Yoraito Core
+
+This is the working list for moving the shared parts of the tools into core. It is written for the
+person doing the cleanup, one repository at a time.
+
+## Three rules
+
+1. **Two consumers, no product vocabulary.** A module moves to core only when at least two tools
+   need it and it contains no product-specific words such as "invoice", "QoE" or "cap table".
+2. **Pin the commit.** Every tool depends on a specific core commit, as `yoraito-sync` already does.
+   Bumping core is a deliberate PR, not a floating branch.
+3. **Keep the base install light.** Anything that pulls pandas, FastAPI, OCR, PDF parsing or a
+   fuzzy-matching library goes behind an extra, never in the default dependencies.
+
+## What is new in core
+
+| Module | What it gives you |
+|---|---|
+| `yoraito_core.evidence` | A hash-chained manifest, a ZIP pack, an offline verifier, optional HMAC signature |
+| `yoraito_core.signoff` | An append-only sign-off ledger with stage fingerprints, separation of duties and a role floor |
+| `yoraito_core.matching` | Exact, amount-date, fuzzy and split matching with a reason and an exception list |
+
+### Evidence
+
+```python
+from yoraito_core.evidence import EvidencePack
+
+pack = EvidencePack(tool="yoraito-recon", version="0.2.0", meta={"engagement": engagement_id})
+pack.add_file("bank.csv")
+pack.add_file("gl.csv")
+for group in match_groups:
+    pack.record("match", group["id"], {"rule": group["rule"], "items": group["items"]})
+pack.record("review", "approved", {"by": reviewer, "at": signed_at})
+pack.write("recon-evidence.zip", key=signing_key)
+```
+
+Verify it anywhere, including on a machine with no Yoraito code:
+
+```bash
+python verify.py recon-evidence.zip
+YORAITO_EVIDENCE_KEY=<hex> python verify.py recon-evidence.zip
+```
+
+### Sign-off
+
+```python
+from yoraito_core.signoff import SignoffLedger
+
+with SignoffLedger(path, key=signing_key) as book:
+    book.submit("close", state, actor="ana", role="analyst")
+    book.decide("close", state, "approved", actor="raj", role="reviewer")
+    book.status("close", state)          # signed_off, pending, rejected or reopened
+```
+
+`state` is any JSON-serialisable object. The fingerprint covers it, so a change upstream turns a
+signed stage into `reopened` instead of leaving a stale approval. The preparer cannot approve.
+
+### Matching
+
+```python
+from yoraito_core.matching import Matcher, Record, Rule
+
+result = Matcher(Rule(date_window_days=3)).match(bank_records, ledger_records)
+result.matches          # left ids, right ids, kind, score, reason
+result.unmatched_left   # hand these to the exception workflow
+```
+
+## Repo by repo
+
+### yoraito-recon
+
+- Delete `src/yoraito_recon/evidence.py`. Replace it with `yoraito_core.evidence`; keep the data it
+  reads (`get_sources`, `get_match_groups`, `get_exceptions`) and the product-specific record types.
+- Replace `src/yoraito_recon/matching.py` with `yoraito_core.matching` and keep only the Tally and
+  bank-layout parsing in the repo. If the pandas strategies are needed, use the `matching[pandas]`
+  extra once it exists.
+- Keep `storage.py`'s tables and queries. Move only the connection, path and JSON-column handling
+  to `yoraito_core.storage` and `yoraito_core.paths`.
+- Replace `mcp_server.py` with `yoraito_core.mcp.create_server`; keep the `recon_*` tool definitions.
+
+### yoraito-dd
+
+- Replace `src/yoraito_dd/signoff.py` with `yoraito_core.signoff`. Keep the stage list, labels and
+  role ranks in the product; pass the stage state and the preparer into `decide`.
+- `audit.py`, `cell_lineage.py`, `deliverable_lineage.py` and `bank_evidence.py` should emit
+  `pack.record(...)` entries rather than inventing their own hash format.
+- Replace `integrations/oauth.py` and `oauth_tokens.py` with `yoraito_core.oauth` and
+  `yoraito_core.secretstore`.
+- Replace `mcp_server.py` with `yoraito_core.mcp`.
+- Keep the sector packs. They are product content.
+
+### yoraito-model-diff
+
+- Replace the HMAC review in `src/yoraito_model_diff/review.py` with `yoraito_core.signoff`. Keep
+  the review UI, the change classification and the workbook parsing.
+- Export evidence through `yoraito_core.evidence` when a review is signed.
+- Use `yoraito_core.paths` and `yoraito_core.mcp`.
+
+### yoraito-tax
+
+- Keep the tax forms and calculations.
+- Move `storage.py` to `yoraito_core.storage` plus a product schema.
+- Replace `mcp_server.py` with `yoraito_core.mcp`.
+
+### yoraito-captable
+
+- Keep the cap table maths.
+- Move `storage.py` and `mcp_server.py` the same way as tax.
+
+### yoraito-expenses
+
+- Keep OCR and the approval UI.
+- Move path handling to `yoraito_core.paths`; use `yoraito_core.storage` for the tables.
+- PDF and OCR helpers stay in the product until they are shared by a second tool.
+
+### yoraito-sync
+
+- Already on core. Remove any local copies of path, rate-limit or secret handling.
+- If a sync produces a deliverable, write it through `yoraito_core.evidence`.
+
+### yoraito-mcp
+
+- Continue to use `yoraito_core.mcp` packs. No duplicate server scaffold.
+
+## What not to move
+
+- Tax forms, cap table maths, QoE adjustments, DD sector packs, Tally layouts and bank layouts.
+- UIs: `webui`, `frontend`, Excel add-ins, desktop shells. Those live in the template repos.
+- Heavy dependencies in the base install.
+- The paid platform. It is TypeScript on Postgres; port the rules, not the files.
+
+## Endgame assets worth porting next
+
+These are already in `YoraitoAI/endgame` and should follow the same rule: port the logic, not the
+framework.
+
+| Source | Where it goes | Why |
+|---|---|---|
+| `agents/src/workflow/reconciliation/matching/advanced_matching_engine.py` | `yoraito_core.matching` (dataframe extra) | Six strategies: exact, amount/date, fuzzy, split, date variance, composite. Mature and tested. |
+| `agents/src/workflow/auditor/deterministic_auditor.py` | `yoraito_core.audit` | Range, pattern, duplicate, completeness, date and sum checks on a dataset. |
+| `agents/src/workflow/policy/policy_parser.py` | `yoraito_core.policy` | Turns written finance policy into testable rules. |
+| `backend/src/services/closeAuditPackagePure.ts`, `closeAuditPackageZipService.ts` | `yoraito_core.evidence` | The close audit package layout, ZIP structure and contents. |
+| `backend/src/services/auditChainService.ts`, `evidenceArchiveService.ts` | `yoraito_core.evidence` | Chain verification and archive rules. |
+| `backend/src/services/approvalSeparation.ts`, `approvalsQueuePure.ts` | `yoraito_core.signoff` | Self-approval and override rules. |
+| `backend/src/services/accountMappingResolverPure.ts`, `accountMappingSuggest.ts` | `yoraito_core.consolidation` | Deterministic account mapping and suggestions. |
+| `agents/src/workflow/reconciliation/analysis/reconciliation_analyzer.py` | `yoraito_core.matching` (analysis helper) | Exception and match analytics. |
+| `agents/src/workflow/reconciliation/processors/account_classifier.py` | product or `yoraito_core.matching` | Coding rules, if a second tool needs them. |
+
+## PR checklist
+
+- [ ] Core is pinned to a commit.
+- [ ] The product keeps its schema and domain rules.
+- [ ] The duplicate module is deleted, not left unused.
+- [ ] New tests live next to the new code.
+- [ ] `ruff check src tests` and the test suite pass.
+- [ ] No new base dependency; extras only.
+- [ ] `SECURITY.md` and `TRADEMARK.md` unchanged unless the change adds a surface.
+- [ ] Changelog notes the move and any behaviour change.
+
+## Order
+
+1. Evidence in recon and DD.
+2. Sign-off in DD and model-diff.
+3. Matching in recon and DD.
+4. Storage, MCP and OAuth sweep across tax, captable, recon and DD.
+5. `files` and `audit` offered as extras, then adopted.
+
+One module per PR. Do not combine the sweep with a feature.

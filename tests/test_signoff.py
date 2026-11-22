@@ -1,0 +1,72 @@
+import sqlite3
+
+import pytest
+
+from yoraito_core.signoff import (
+    RoleError,
+    SeparationOfDutiesError,
+    SignoffLedger,
+    fingerprint,
+)
+
+
+def ledger(tmp_path, **kwargs):
+    return SignoffLedger(tmp_path / "signoff.db", **kwargs)
+
+
+def test_approve_and_reopen(tmp_path):
+    with ledger(tmp_path) as book:
+        state = {"tb": "v1", "adjustments": 0}
+        book.submit("close", state, actor="ana", role="analyst")
+        book.decide("close", state, "approved", actor="raj", role="reviewer")
+        assert book.status("close", state)["status"] == "signed_off"
+        changed = {"tb": "v2", "adjustments": 0}
+        status = book.status("close", changed)
+        assert status["status"] == "reopened"
+        assert status["stale"] is True
+
+
+def test_preparer_cannot_approve(tmp_path):
+    with ledger(tmp_path) as book:
+        state = {"tb": "v1"}
+        book.submit("close", state, actor="ana", role="analyst")
+        with pytest.raises(SeparationOfDutiesError):
+            book.decide("close", state, "approved", actor="ana", role="reviewer", preparer="ana")
+
+
+def test_role_floor(tmp_path):
+    with ledger(tmp_path) as book:
+        with pytest.raises(RoleError):
+            book.decide("close", {"tb": "v1"}, "approved", actor="ana", role="analyst")
+
+
+def test_chain_verifies_and_detects_tamper(tmp_path):
+    path = tmp_path / "signoff.db"
+    with SignoffLedger(path, key=b"k") as book:
+        state = {"tb": "v1"}
+        book.submit("close", state, actor="ana", role="analyst")
+        book.decide("close", state, "approved", actor="raj", role="reviewer")
+        ok, why = book.verify()
+        assert ok, why
+    conn = sqlite3.connect(path)
+    conn.execute("UPDATE decisions SET comment='edited' WHERE seq=0")
+    conn.commit()
+    conn.close()
+    with SignoffLedger(path, key=b"k") as book:
+        ok, why = book.verify()
+        assert not ok
+
+
+def test_history_is_ordered(tmp_path):
+    with ledger(tmp_path) as book:
+        state = {"tb": "v1"}
+        book.submit("close", state, actor="ana", role="analyst")
+        book.decide("close", state, "rejected", actor="raj", role="reviewer", comment="missing support")
+        rows = book.history("close")
+        assert [r["action"] for r in rows] == ["submitted", "rejected"]
+        assert rows[-1]["comment"] == "missing support"
+
+
+def test_fingerprint_is_stable():
+    assert fingerprint("close", {"a": 1}) == fingerprint("close", {"a": 1})
+    assert fingerprint("close", {"a": 1}) != fingerprint("close", {"a": 2})

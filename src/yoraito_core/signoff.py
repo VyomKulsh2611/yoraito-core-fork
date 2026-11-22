@@ -1,0 +1,191 @@
+"""An append-only sign-off ledger with stage fingerprints and separation of duties.
+
+A stage is signed off against a *state*. Store a fingerprint of that state with the decision, and
+a later change upstream makes the sign-off visibly stale instead of silently wrong.
+
+The ledger records who decided what. It never computes a number. That is the same rule the AI
+boundary uses, applied to people.
+
+Two controls are built in because every product needed them:
+
+- **Separation of duties.** The person who prepared a stage cannot approve it.
+- **Role floor.** Approvals need at least the configured role rank.
+
+Every row is hash-chained, and can be HMAC-signed, so editing the history is detectable.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ROLE_RANK = {"viewer": 10, "analyst": 20, "reviewer": 30, "manager": 40, "owner": 50}
+ACTIONS = {"submitted", "approved", "rejected", "edited", "reopened"}
+GENESIS = "0" * 64
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def canonical(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+
+
+def fingerprint(stage: str, state: Any) -> str:
+    return hashlib.sha256(canonical({"stage": stage, "state": state})).hexdigest()
+
+
+class SeparationOfDutiesError(ValueError):
+    """The preparer tried to approve their own work."""
+
+
+class RoleError(ValueError):
+    """The actor's role is below the approval floor."""
+
+
+class SignoffLedger:
+    def __init__(self, path: str | Path, key: bytes | None = None,
+                 min_approval_role: str = "reviewer") -> None:
+        if min_approval_role not in ROLE_RANK:
+            raise ValueError(f"unknown role: {min_approval_role}")
+        self.path = str(path)
+        self.key = key
+        self.min_approval_role = min_approval_role
+        self._db = sqlite3.connect(self.path)
+        self._db.row_factory = sqlite3.Row
+        self._db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS decisions (
+              seq          INTEGER PRIMARY KEY,
+              id           TEXT NOT NULL UNIQUE,
+              stage        TEXT NOT NULL,
+              subject      TEXT,
+              action       TEXT NOT NULL,
+              actor        TEXT NOT NULL,
+              role         TEXT NOT NULL,
+              preparer     TEXT,
+              comment      TEXT,
+              fingerprint  TEXT NOT NULL,
+              previous     TEXT NOT NULL,
+              hash         TEXT NOT NULL,
+              signature    TEXT,
+              created_at   TEXT NOT NULL
+            )
+            """
+        )
+        self._db.commit()
+
+    def close(self) -> None:
+        self._db.close()
+
+    def __enter__(self) -> "SignoffLedger":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _rows(self, stage: str | None = None) -> list[sqlite3.Row]:
+        if stage:
+            return list(self._db.execute("SELECT * FROM decisions WHERE stage=? ORDER BY seq", (stage,)))
+        return list(self._db.execute("SELECT * FROM decisions ORDER BY seq"))
+
+    def _append(self, stage: str, action: str, actor: str, role: str, state: Any,
+                subject: str | None = None, preparer: str | None = None,
+                comment: str = "") -> dict:
+        if action not in ACTIONS:
+            raise ValueError(f"unknown action: {action}")
+        rows = self._rows()
+        seq = len(rows)
+        previous = rows[-1]["hash"] if rows else GENESIS
+        row = {
+            "seq": seq,
+            "id": str(uuid.uuid4()),
+            "stage": stage,
+            "subject": subject,
+            "action": action,
+            "actor": actor,
+            "role": role,
+            "preparer": preparer,
+            "comment": comment,
+            "fingerprint": fingerprint(stage, state),
+            "previous": previous,
+            "created_at": now(),
+        }
+        row["hash"] = hashlib.sha256(canonical(row)).hexdigest()
+        row["signature"] = (
+            hmac.new(self.key, row["hash"].encode("ascii"), hashlib.sha256).hexdigest()
+            if self.key else None
+        )
+        self._db.execute(
+            """INSERT INTO decisions
+               (seq,id,stage,subject,action,actor,role,preparer,comment,fingerprint,previous,hash,signature,created_at)
+               VALUES (:seq,:id,:stage,:subject,:action,:actor,:role,:preparer,:comment,:fingerprint,:previous,:hash,:signature,:created_at)""",
+            row,
+        )
+        self._db.commit()
+        return row
+
+    def submit(self, stage: str, state: Any, actor: str, role: str = "owner",
+               subject: str | None = None, comment: str = "") -> dict:
+        return self._append(stage, "submitted", actor, role, state, subject=subject, comment=comment)
+
+    def decide(self, stage: str, state: Any, action: str, actor: str, role: str,
+               subject: str | None = None, preparer: str | None = None,
+               comment: str = "") -> dict:
+        if action == "approved":
+            if ROLE_RANK.get(role, 0) < ROLE_RANK[self.min_approval_role]:
+                raise RoleError(f"{role!r} cannot approve; {self.min_approval_role!r} or above is required")
+            if preparer and actor == preparer:
+                raise SeparationOfDutiesError("the preparer cannot approve the same stage")
+        return self._append(stage, action, actor, role, state, subject=subject,
+                            preparer=preparer, comment=comment)
+
+    def status(self, stage: str, state: Any) -> dict:
+        rows = self._rows(stage)
+        current = fingerprint(stage, state)
+        if not rows:
+            return {"stage": stage, "status": "draft", "actor": None, "at": None,
+                    "stale": False, "fingerprint": current}
+        last = rows[-1]
+        stale = last["fingerprint"] != current
+        if last["action"] == "approved":
+            status = "reopened" if stale else "signed_off"
+        elif last["action"] == "rejected":
+            status = "rejected"
+        else:
+            status = "pending"
+        return {
+            "stage": stage,
+            "status": status,
+            "actor": last["actor"],
+            "at": last["created_at"],
+            "stale": stale,
+            "fingerprint": current,
+        }
+
+    def history(self, stage: str | None = None) -> list[dict]:
+        return [dict(row) for row in self._rows(stage)]
+
+    def verify(self) -> tuple[bool, str]:
+        previous = GENESIS
+        for index, row in enumerate(self._rows()):
+            record = {k: row[k] for k in row.keys() if k not in ("hash", "signature")}
+            if row["seq"] != index:
+                return False, f"entry {index}: bad sequence"
+            if row["previous"] != previous:
+                return False, f"entry {index}: previous hash does not match"
+            if row["hash"] != hashlib.sha256(canonical(record)).hexdigest():
+                return False, f"entry {index}: hash does not match its content"
+            if self.key and row["signature"]:
+                expected = hmac.new(self.key, row["hash"].encode("ascii"), hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(expected, row["signature"]):
+                    return False, f"entry {index}: signature does not match"
+            previous = row["hash"]
+        return True, ""

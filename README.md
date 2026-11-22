@@ -95,3 +95,16 @@ Requires Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
 ## Contributing
 
 See CONTRIBUTING.md for guidelines.
+
+## Evidence, sign-off and matching
+
+Three primitives every tool was reimplementing:
+
+- **`yoraito_core.evidence`**: a hash-chained manifest, a ZIP pack with the source files, an optional
+  HMAC signature, and a `verify.py` that an auditor can run offline with only the standard library.
+- **`yoraito_core.signoff`**: an append-only decision ledger with stage fingerprints, so a signed
+  stage reopens when anything upstream changes. Separation of duties and a role floor are enforced.
+- **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with a reason on every
+  match and every unmatched record returned for the exception workflow.
+
+The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
