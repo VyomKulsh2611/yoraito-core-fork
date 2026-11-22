@@ -24,6 +24,7 @@ from collections.abc import Callable, Iterator
 import httpx
 
 from ...ratelimit import RateLimiter
+from ..writes import Expense, JournalEntry, WriteResult, expense_payload, journal_payload
 from .auth import DEFAULT_API_DOMAIN, ZohoAuth, api_domain
 
 PAGE_SIZE = 200
@@ -94,6 +95,64 @@ class ZohoClient:
                 raise ZohoError(200, str(body.get("message") or "")[:200], body.get("code"))
             return body
         raise ZohoError(0, "gave up after retries")
+
+    def _send(self, method: str, path: str, body: dict | None = None, params: dict | None = None) -> dict:
+        refreshed = False
+        query = {**(params or {}), "organization_id": self.organization_id}
+        for attempt in range(1, self.max_attempts + 1):
+            self.limiter.acquire(self.organization_id)
+            response = self.http.request(
+                method, f"{self.base_url}/{path}", params=query, json=body, timeout=120.0,
+                headers={"Authorization": f"Zoho-oauthtoken {self.auth.access_token(self.auth_id)}",
+                         "Accept": "application/json", "Content-Type": "application/json"},
+            )
+            if response.status_code == 401 and not refreshed:
+                self.auth.invalidate_access(self.auth_id)
+                refreshed = True
+                continue
+            if response.status_code == 429:
+                message, code = _message(response)
+                if "day" in message.lower():
+                    raise ZohoDailyLimit(429, message or "daily API limit reached", code)
+                if attempt < self.max_attempts:
+                    self.sleep(float(response.headers.get("Retry-After") or 60))
+                    continue
+            if response.status_code >= 500 and attempt < self.max_attempts:
+                self.sleep(min(2 ** attempt, 30))
+                continue
+            if response.status_code not in (200, 201):
+                message, code = _message(response)
+                raise ZohoError(response.status_code, message, code)
+            payload = response.json()
+            if payload.get("code", 0) != 0:
+                raise ZohoError(200, str(payload.get("message") or "")[:200], payload.get("code"))
+            return payload
+        raise ZohoError(0, "gave up after retries")
+
+    def post(self, path: str, body: dict) -> dict:
+        return self._send("POST", path, body)
+
+    def put(self, path: str, body: dict) -> dict:
+        return self._send("PUT", path, body)
+
+    def delete(self, path: str) -> dict:
+        return self._send("DELETE", path, None)
+
+    def create_journal(self, entry: JournalEntry, dry_run: bool = False) -> WriteResult:
+        body = journal_payload("zoho", entry)
+        if dry_run:
+            return WriteResult("zoho", "journal_entry", True, raw=body, dry_run=True)
+        raw = self.post("journals", body)
+        journal = raw.get("journal") or {}
+        return WriteResult("zoho", "journal_entry", True, str(journal.get("journal_id") or "") or None, raw=raw)
+
+    def create_expense(self, expense: Expense, dry_run: bool = False) -> WriteResult:
+        body = expense_payload("zoho", expense)
+        if dry_run:
+            return WriteResult("zoho", "expense", True, raw=body, dry_run=True)
+        raw = self.post("expenses", body)
+        entity = raw.get("expense") or {}
+        return WriteResult("zoho", "expense", True, str(entity.get("expense_id") or "") or None, raw=raw)
 
     def paged(self, path: str, key: str, params: dict | None = None) -> Iterator[dict]:
         """Every record of a list endpoint, page by page."""

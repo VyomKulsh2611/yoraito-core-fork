@@ -127,3 +127,14 @@ def test_boundary_blocks_and_redacts():
     with pytest.raises(Exception):
         llm.chat([{"role": "user", "content": "email ana@example.com"}])
     assert "ana@example.com" not in json.dumps(calls[0]["body"])
+
+
+def test_get_llm_call():
+    transport, _ = fake_transport([OPENAI, (200, {
+        "choices": [{"message": {"role": "assistant", "content": '{"ok": true}'}}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1}})])
+    llm = LLM(ProviderConfig(model="m"), transport=transport)
+    call = llm.get_llm_call("You are a controller")
+    assert call("hello") == "hello"
+    json_call = llm.get_json_call("Return JSON")
+    assert json_call("hello") == {"ok": True}

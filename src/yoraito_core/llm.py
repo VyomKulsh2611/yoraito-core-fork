@@ -380,3 +380,27 @@ class LLM:
         def chat(messages, tools=None):
             return self.chat(messages, tools=tools)
         return chat
+
+    def get_llm_call(self, system: str = "", temperature: float = 0.0):
+        """A simple ``(system, user) -> str`` callable, for a tool that just needs text.
+
+        The system prompt is the default; pass another to override it per call. For JSON, use
+        ``get_json_call`` or call :meth:`chat_json` directly.
+        """
+        def call(user: str, system_override: str | None = None) -> str:
+            messages = [
+                ChatMessage(role="system", content=system_override if system_override is not None else system),
+                ChatMessage(role="user", content=user),
+            ]
+            return self.chat(messages, temperature=temperature).text
+        return call
+
+    def get_json_call(self, system: str = "", temperature: float = 0.0):
+        """A simple ``(system, user) -> dict`` callable for structured extraction."""
+        def call(user: str, system_override: str | None = None) -> dict:
+            messages = [
+                ChatMessage(role="system", content=system_override if system_override is not None else system),
+                ChatMessage(role="user", content=user),
+            ]
+            return self.chat_json(messages, temperature=temperature)
+        return call

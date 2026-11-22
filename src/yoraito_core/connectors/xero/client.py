@@ -19,6 +19,7 @@ from datetime import date, datetime, timezone
 import httpx
 
 from ...ratelimit import RateLimiter
+from ..writes import Expense, JournalEntry, WriteResult, expense_payload, journal_payload
 from .auth import XeroAuth
 
 API = "https://api.xero.com/api.xro/2.0"
@@ -107,6 +108,64 @@ class XeroClient:
                                 response.headers.get("X-Rate-Limit-Problem", ""))
             return response.json()
         raise XeroError(0, "gave up after retries")
+
+    def _send(self, method: str, path: str, body: dict | None = None, params: dict | None = None,
+              idempotency_key: str | None = None) -> dict:
+        refreshed = False
+        headers = {"Authorization": f"Bearer {self.auth.access_token(self.auth_id)}",
+                   "xero-tenant-id": self.tenant_id, "Accept": "application/json",
+                   "Content-Type": "application/json"}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        for attempt in range(1, self.max_attempts + 1):
+            self.limiter.acquire(self.tenant_id)
+            response = self.http.request(method, f"{API}/{path}", params=params, json=body,
+                                         headers=headers, timeout=120.0)
+            if response.status_code == 401 and not refreshed:
+                self.auth.invalidate_access(self.auth_id)
+                refreshed = True
+                continue
+            if response.status_code == 429:
+                if attempt < self.max_attempts:
+                    self.sleep(float(response.headers.get("Retry-After", 60)))
+                    continue
+            if response.status_code >= 500 and attempt < self.max_attempts:
+                self.sleep(min(2 ** attempt, 30))
+                continue
+            if response.status_code in (401, 403):
+                raise XeroNotPermitted(response.status_code, _message(response))
+            if response.status_code not in (200, 201):
+                raise XeroError(response.status_code, _message(response),
+                                response.headers.get("X-Rate-Limit-Problem", ""))
+            return response.json() if response.content else {}
+        raise XeroError(0, "gave up after retries")
+
+    def post(self, path: str, body: dict, idempotency_key: str | None = None) -> dict:
+        return self._send("POST", path, body, idempotency_key=idempotency_key)
+
+    def put(self, path: str, body: dict, idempotency_key: str | None = None) -> dict:
+        return self._send("PUT", path, body, idempotency_key=idempotency_key)
+
+    def delete(self, path: str) -> dict:
+        return self._send("DELETE", path, None)
+
+    def create_manual_journal(self, entry: JournalEntry, idempotency_key: str | None = None,
+                              dry_run: bool = False) -> WriteResult:
+        body = journal_payload("xero", entry)
+        if dry_run:
+            return WriteResult("xero", "journal_entry", True, raw=body, dry_run=True)
+        raw = self.post("ManualJournals", body, idempotency_key=idempotency_key)
+        rows = raw.get("ManualJournals") or []
+        return WriteResult("xero", "journal_entry", True, str(rows[0].get("ManualJournalID")) if rows else None, raw=raw)
+
+    def create_expense(self, expense: Expense, idempotency_key: str | None = None,
+                       dry_run: bool = False) -> WriteResult:
+        body = expense_payload("xero", expense)
+        if dry_run:
+            return WriteResult("xero", "expense", True, raw=body, dry_run=True)
+        raw = self.post("BankTransactions", body, idempotency_key=idempotency_key)
+        rows = raw.get("BankTransactions") or []
+        return WriteResult("xero", "expense", True, str(rows[0].get("BankTransactionID")) if rows else None, raw=raw)
 
     def paged(self, path: str, key: str, params: dict | None = None) -> Iterator[dict]:
         """Every record of a paged endpoint (Contacts, Invoices, BankTransactions, ...).

@@ -140,7 +140,8 @@ The migration plan for the tools is in [docs/ADOPTION.md](docs/ADOPTION.md).
 The full roadmap, including open-source components and the separate UI package, is in
 [docs/ROADMAP.md](docs/ROADMAP.md). The genericity contract for every module is in
 [docs/GENERICITY.md](docs/GENERICITY.md). Configuration is in
-[docs/CONFIGURATION.md](docs/CONFIGURATION.md); copy `.env.example` to start.
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md); copy `.env.example` to start. Connector read and write
+coverage is in [docs/CONNECTORS.md](docs/CONNECTORS.md).
 
 ## A reference close
 

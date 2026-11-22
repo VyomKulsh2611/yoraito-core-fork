@@ -46,6 +46,7 @@ from collections.abc import Callable, Iterator
 import httpx
 
 from ...ratelimit import RateLimiter
+from ..writes import JournalEntry, WriteResult, journal_payload
 from .auth import NetSuiteAuth, api_base, normalize_account_id
 
 SUITEQL_PATH = "/services/rest/query/v1/suiteql"
@@ -147,6 +148,54 @@ class NetSuiteClient:
                 raise NetSuiteError(200, "unexpected SuiteQL response")
             return body
         raise NetSuiteError(0, "gave up after retries")
+
+    def _record(self, method: str, record_type: str, body: dict | None = None,
+                record_id: str | None = None) -> dict:
+        url = f"{api_base(self.account_id)}/services/rest/record/v1/{record_type}"
+        if record_id:
+            url += "/" + str(record_id)
+        refreshed = False
+        for attempt in range(1, self.max_attempts + 1):
+            self.limiter.acquire(self.account_id)
+            with self.gate:
+                response = self.http.request(
+                    method, url, json=body, timeout=REQUEST_TIMEOUT,
+                    headers={"Authorization": f"Bearer {self.auth.access_token(self.account_id)}",
+                             "Content-Type": "application/json", "Accept": "application/json"},
+                )
+            if response.status_code == 401 and not refreshed:
+                self.auth.invalidate_access(self.account_id)
+                refreshed = True
+                continue
+            if response.status_code == 429 and attempt < self.max_attempts:
+                retry_after = response.headers.get("Retry-After", "")
+                self.sleep(float(retry_after) if retry_after.isdigit() else min(2 ** attempt, 60))
+                continue
+            if response.status_code >= 500 and attempt < self.max_attempts:
+                self.sleep(min(2 ** attempt, 60))
+                continue
+            if response.status_code not in (200, 201, 204):
+                message, code = _error(response)
+                raise NetSuiteError(response.status_code, message, code)
+            return response.json() if response.content else {}
+        raise NetSuiteError(0, "gave up after retries")
+
+    def create_record(self, record_type: str, body: dict) -> dict:
+        return self._record("POST", record_type, body)
+
+    def update_record(self, record_type: str, record_id: str, body: dict) -> dict:
+        return self._record("PUT", record_type, body, record_id)
+
+    def delete_record(self, record_type: str, record_id: str) -> dict:
+        return self._record("DELETE", record_type, None, record_id)
+
+    def create_journal_entry(self, entry: JournalEntry, dry_run: bool = False) -> WriteResult:
+        body = journal_payload("netsuite", entry)
+        if dry_run:
+            return WriteResult("netsuite", "journal_entry", True, raw=body, dry_run=True)
+        raw = self.create_record("journalEntry", body)
+        identifier = raw.get("id") or raw.get("internalId")
+        return WriteResult("netsuite", "journal_entry", True, str(identifier) if identifier else None, raw=raw)
 
     def query(self, sql: str) -> Iterator[dict]:
         """Every row of a SuiteQL query, page by page, keys lower-cased.

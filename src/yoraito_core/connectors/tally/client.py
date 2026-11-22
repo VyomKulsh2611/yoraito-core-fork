@@ -335,6 +335,43 @@ class TallyClient:
             raise TallyResponseError(f"expected a Tally ENVELOPE, got <{root.tag}>; is this TallyPrime's port?")
         return root
 
+    def create_journal_entry(self, entry, optional: bool = True, dry_run: bool = False) -> dict:
+        """Post a journal voucher. Optional by default, so a person in TallyPrime makes it regular."""
+        from ..writes import JournalEntry, WriteResult  # noqa: F401
+        from .imports import Voucher, VoucherLine, import_request, parse_reply
+        if not hasattr(entry, "lines"):
+            raise ValueError("create_journal_entry expects a connectors.writes.JournalEntry")
+        lines = [VoucherLine(line.account, (line.debit or line.credit), bool(line.debit), line.description)
+                 for line in entry.lines]
+        voucher = Voucher(entry.day, "Journal", entry.memo or entry.reference, lines,
+                          reference=entry.reference, optional=optional)
+        request = import_request(self.company, voucher)
+        if dry_run:
+            return WriteResult("tally", "journal_entry", True, raw={"xml": request}, dry_run=True)
+        reply = parse_reply(self.import_data(request))
+        return WriteResult("tally", "journal_entry", reply.refusal is None, reply.voucher_id,
+                           raw={"error": reply.refusal, "created": reply.created, "altered": reply.altered})
+
+    def create_expense(self, expense, optional: bool = True, dry_run: bool = False) -> dict:
+        """Post an expense as a Payment voucher: expense lines debit, the paid-from account credits."""
+        from ..writes import WriteResult
+        from .imports import Voucher, VoucherLine, import_request, parse_reply
+        if not expense.lines:
+            raise ValueError("an expense needs at least one line")
+        if not expense.payment_account:
+            raise ValueError("Tally needs the ledger the expense was paid from")
+        debit = sum((line.amount for line in expense.lines), 0)
+        lines = [VoucherLine(line.account, line.amount, True, line.description) for line in expense.lines]
+        lines.append(VoucherLine(expense.payment_account, debit, False, expense.memo))
+        voucher = Voucher(expense.day, "Payment", expense.memo or expense.reference, lines,
+                          reference=expense.reference, party_ledger=expense.vendor, optional=optional)
+        request = import_request(self.company, voucher)
+        if dry_run:
+            return WriteResult("tally", "expense", True, raw={"xml": request}, dry_run=True)
+        reply = parse_reply(self.import_data(request))
+        return WriteResult("tally", "expense", reply.refusal is None, reply.voucher_id,
+                           raw={"error": reply.refusal})
+
     def _send(self, body: str) -> bytes:
         with self._lock:
             if self.pause and self._last is not None:
