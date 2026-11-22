@@ -95,6 +95,7 @@ class Manifest:
         self.created_at = created_at or now()
         self.meta = meta or {}
         self.files: dict[str, dict] = {}
+        self.links: list[dict] = []
         self.chain = HashChain()
 
     def add_file(self, archive_name: str, path: str | Path) -> dict:
@@ -111,6 +112,15 @@ class Manifest:
     def record(self, kind: str, subject: str, payload: dict | None = None) -> dict:
         return self.chain.append(kind, subject, payload)
 
+    def link(self, from_ref: str, to_ref: str, relation: str, meta: dict | None = None) -> dict:
+        """Record that one thing supports another: a record to a file, a task to a record."""
+        entry = {"from": str(from_ref), "to": str(to_ref), "relation": str(relation)}
+        if meta:
+            entry["meta"] = dict(meta)
+        self.links.append(entry)
+        self.chain.append("link.added", f"{from_ref}->{to_ref}", entry)
+        return entry
+
     def to_dict(self) -> dict:
         return {
             "schema": SCHEMA,
@@ -119,6 +129,7 @@ class Manifest:
             "created_at": self.created_at,
             "meta": self.meta,
             "files": self.files,
+            "links": self.links,
             "chain": self.chain.entries,
         }
 
@@ -221,6 +232,9 @@ class EvidencePack:
 
     def record(self, kind: str, subject: str, payload: dict | None = None) -> dict:
         return self.manifest.record(kind, subject, payload)
+
+    def link(self, from_ref: str, to_ref: str, relation: str, meta: dict | None = None) -> dict:
+        return self.manifest.link(from_ref, to_ref, relation, meta=meta)
 
     def write(self, output: str | Path, key: bytes | None = None) -> Path:
         output = Path(output)

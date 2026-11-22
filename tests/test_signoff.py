@@ -70,3 +70,16 @@ def test_history_is_ordered(tmp_path):
 def test_fingerprint_is_stable():
     assert fingerprint("close", {"a": 1}) == fingerprint("close", {"a": 1})
     assert fingerprint("close", {"a": 1}) != fingerprint("close", {"a": 2})
+
+
+def test_override(tmp_path):
+    with ledger(tmp_path) as book:
+        state = {"tb": "v1"}
+        book.submit("close", state, actor="ana", role="analyst")
+        record = book.override("close", state, actor="ana", role="manager", reason="partner approved in writing")
+        assert record["comment"].startswith("OVERRIDE:")
+        assert book.status("close", state)["status"] == "signed_off"
+        with pytest.raises(RoleError):
+            book.override("close", state, actor="ana", role="analyst", reason="x")
+        with pytest.raises(ValueError):
+            book.override("close", state, actor="ana", role="manager", reason="  ")

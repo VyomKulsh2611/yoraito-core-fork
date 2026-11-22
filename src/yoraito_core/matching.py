@@ -72,6 +72,11 @@ class Rule:
     fuzzy_threshold: float = 0.86
     allow_split: bool = True
     max_split: int = 4
+    amount_tolerance_pct: Decimal = Decimal("0")
+    date_variance_days: int = 10
+    composite_amount_pct: Decimal = Decimal("0")
+    composite_date_days: int = 30
+    composite_threshold: float = 0.6
 
 
 @dataclass
@@ -111,6 +116,9 @@ class Matcher:
 
     def _amount_close(self, a: Decimal, b: Decimal) -> bool:
         return abs(a - b) <= self.rule.tolerance
+
+    def _pct_tolerance(self, a: Decimal, pct: Decimal) -> Decimal:
+        return max(abs(a) * pct, self.rule.tolerance)
 
     def _days(self, a: date | None, b: date | None) -> int | None:
         if a is None and b is None:
@@ -184,6 +192,56 @@ class Matcher:
                                          f"same amount, description {score:.0%} similar")))
         return candidates
 
+    def _date_variance(self, left: list[Record], right: list[Record]) -> list[tuple[float, Match]]:
+        """Same amount within a percentage tolerance, a wider date window, a lower score."""
+        candidates = []
+        pct = self.rule.amount_tolerance_pct
+        if pct <= 0 or self.rule.date_variance_days <= self.rule.date_window_days:
+            return candidates
+        for a in left:
+            tolerance = self._pct_tolerance(a.amount, pct)
+            for b in right:
+                if not self._same_sign(a.amount, b.amount):
+                    continue
+                difference = abs(a.amount - b.amount)
+                if difference > tolerance:
+                    continue
+                days = self._days(a.date, b.date)
+                if days is None or days <= self.rule.date_window_days or days > self.rule.date_variance_days:
+                    continue
+                date_score = 1.0 - (days / self.rule.date_variance_days)
+                amount_score = 1.0 - (float(difference) / float(tolerance)) if tolerance else 1.0
+                score = round(0.6 * date_score + 0.4 * amount_score, 4)
+                if score >= 0.5:
+                    candidates.append((score, Match(
+                        (a.id,), (b.id,), "date_variance", score,
+                        f"amount within {pct:.0%}, {days} day(s) apart")))
+        return candidates
+
+    def _composite(self, left: list[Record], right: list[Record]) -> list[tuple[float, Match]]:
+        """Weighted amount, date and description score, with at least two fields passing."""
+        candidates = []
+        pct = self.rule.composite_amount_pct
+        if pct <= 0:
+            return candidates
+        for a in left:
+            tolerance = self._pct_tolerance(a.amount, pct)
+            for b in right:
+                if not self._same_sign(a.amount, b.amount):
+                    continue
+                difference = abs(a.amount - b.amount)
+                amount_score = max(0.0, 1.0 - (float(difference) / float(tolerance))) if tolerance else 0.0
+                days = self._days(a.date, b.date)
+                date_score = max(0.0, 1.0 - (days / self.rule.composite_date_days)) if days is not None else 0.0
+                description_score = similarity(a.description, b.description)
+                composite = (0.5 * amount_score) + (0.3 * date_score) + (0.2 * description_score)
+                passing = sum((amount_score >= 0.7, date_score >= 0.5, description_score >= 0.6))
+                if composite >= self.rule.composite_threshold and passing >= 2:
+                    candidates.append((round(composite, 4), Match(
+                        (a.id,), (b.id,), "composite", round(composite, 4),
+                        f"amount {amount_score:.0%}, date {date_score:.0%}, description {description_score:.0%}")))
+        return candidates
+
     def _split(self, left: list[Record], right: list[Record]) -> list[tuple[float, Match]]:
         if not self.rule.allow_split:
             return []
@@ -234,7 +292,7 @@ class Matcher:
         used_right: set[str] = set()
         matches: list[Match] = []
 
-        for build in (self._exact, self._amount_date, self._fuzzy):
+        for build in (self._exact, self._amount_date, self._fuzzy, self._date_variance, self._composite):
             candidates = [(score, m) for score, m in build(left, right)
                           if not any(i in used_left for i in m.left)
                           and not any(i in used_right for i in m.right)]

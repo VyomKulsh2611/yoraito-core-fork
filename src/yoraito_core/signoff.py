@@ -147,6 +147,16 @@ class SignoffLedger:
         return self._append(stage, action, actor, role, state, subject=subject,
                             preparer=preparer, comment=comment)
 
+    def override(self, stage: str, state: Any, actor: str, role: str, reason: str,
+                 subject: str | None = None, preparer: str | None = None) -> dict:
+        """Approve outside the normal separation rule, with a reason, at manager or above."""
+        if ROLE_RANK.get(role, 0) < ROLE_RANK["manager"]:
+            raise RoleError("an override needs manager or above")
+        if not str(reason or "").strip():
+            raise ValueError("an override needs a reason")
+        return self._append(stage, "approved", actor, role, state, subject=subject,
+                            preparer=preparer, comment="OVERRIDE: " + str(reason).strip())
+
     def status(self, stage: str, state: Any) -> dict:
         rows = self._rows(stage)
         current = fingerprint(stage, state)

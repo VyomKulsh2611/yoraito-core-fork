@@ -71,3 +71,50 @@ def test_tolerance():
 def test_parse_amount():
     assert parse_amount("$1,234.50") == Decimal("1234.50")
     assert parse_amount("(500)") == Decimal("-500")
+
+
+def test_date_variance_pass():
+    from decimal import Decimal as D
+
+    left = [rec("b1", 100.00, 5)]
+    right = [rec("l1", 100.00, 15)]
+    rule = Rule(date_window_days=3, date_variance_days=20, amount_tolerance_pct=D("0.05"))
+    result = Matcher(rule).match(left, right)
+    assert len(result.matches) == 1
+    assert result.matches[0].kind == "date_variance"
+
+
+def test_composite_pass():
+    from decimal import Decimal as D
+
+    left = [rec("b1", 105.00, 5, "ACME Corp payment")]
+    right = [rec("l1", 100.00, 12, "Acme Corporation payment")]
+    rule = Rule(date_window_days=0, composite_amount_pct=D("0.10"), composite_date_days=30)
+    result = Matcher(rule).match(left, right)
+    assert len(result.matches) == 1
+    assert result.matches[0].kind == "composite"
+    assert "amount" in result.matches[0].reason
+
+
+def test_table_adapter_infers_columns():
+    from yoraito_core.matching_table import infer_columns, match_tables
+
+    left = [{"transaction_id": "B1", "date": "2026-10-05", "description": "ACME", "amount": "100.00"}]
+    right = [{"transaction_id": "L1", "date": "2026-10-05", "description": "ACME", "amount": "100.00"}]
+    columns = infer_columns(left[0].keys())
+    assert columns.amount == "amount" and columns.id == "transaction_id" and columns.date == "date"
+    result = match_tables(left, right)
+    assert result.matches[0].left == ("B1",)
+    assert result.matches[0].right == ("L1",)
+    assert result.matches[0].kind == "exact"
+
+
+def test_table_adapter_requires_amount():
+    from yoraito_core.matching_table import infer_columns
+
+    try:
+        infer_columns(["note", "date"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError")

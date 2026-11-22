@@ -100,12 +100,12 @@ See CONTRIBUTING.md for guidelines.
 
 Three primitives every tool was reimplementing:
 
-- **`yoraito_core.evidence`**: a hash-chained manifest, a ZIP pack with the source files, an optional
-  HMAC signature, and a `verify.py` that an auditor can run offline with only the standard library.
-- **`yoraito_core.signoff`**: an append-only decision ledger with stage fingerprints, so a signed
-  stage reopens when anything upstream changes. Separation of duties and a role floor are enforced.
-- **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with a reason on every
-  match and every unmatched record returned for the exception workflow.
+- **`yoraito_core.evidence`**: a hash-chained manifest, a ZIP pack with the source files, links between
+  a record and its support, an optional HMAC signature, and a `verify.py` that runs offline.
+- **`yoraito_core.signoff`**: an append-only decision ledger with stage fingerprints, separation of
+  duties, a role floor and a recorded override for a manager.
+- **`yoraito_core.matching`**: exact, amount-date, fuzzy and split matching, with opt-in date-variance
+  and composite passes, and a reason on every match. `matching_table` builds records from plain rows.
 - **`yoraito_core.audit`**: deterministic checks on rows (range, pattern, duplicates, completeness,
   dates, sums) with reject and flag severities, plus a silent-zero detector.
 - **`yoraito_core.policy`**: parse a skill's markdown into classification rules, actions, validation
@@ -126,7 +126,7 @@ Three primitives every tool was reimplementing:
 - **`yoraito_core.runlog`**: a redacted JSONL run log with rotation and a digest.
 - **`yoraito_core.eval`**: record, replay and grade model and tool calls.
 - **`yoraito_core.currency`**: ISO codes, scaled integers, balance aggregation.
-- **`yoraito_core.fx`**: dated rates, direct and inverse, translation.
+- **`yoraito_core.fx`**: dated rates, direct and inverse, translation, and a provider interface.
 - **`yoraito_core.mapping`**: layered account mapping with deterministic suggestions.
 - **`yoraito_core.sqlguard`**: one statement, SELECT or WITH, period-bound checks.
 - **`yoraito_core.files`** (extra): CSV, XLSX and PDF reading, CSV writing.

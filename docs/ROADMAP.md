@@ -77,11 +77,12 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 
 ## Next: data and finance
 
-- [ ] `matching[pandas]`: the six strategies from `advanced_matching_engine.py` (1,074), plus
-      `match_verdict.py` and `reconciliation_analyzer.py`.
+- [x] `matching`: exact, amount/date, fuzzy, split, plus opt-in date-variance and composite passes,
+      and `matching_table` for rows or a pandas DataFrame via `to_dict("records")`.
+- [ ] `matching`: `match_verdict.py` and `reconciliation_analyzer.py`.
 - [x] `consolidation` part one: mapping precedence, currency balances, FX rates.
-- [ ] `consolidation` part two: approval staleness from `consolidationApproval*`, and a rate provider
-      interface behind `fx_rate_lookup.py`.
+- [x] `fx`: rate provider interface.
+- [ ] `consolidation`: approval staleness from `consolidationApproval*`.
 - [x] `sqlguard`: read-only and period-bound SQL checks.
 - [x] `audit`: silent-zero rows from `output_guard.py`.
 - [x] `files` extra: table extraction from `table_extractor.py` (538), bank statement parsing from
@@ -91,11 +92,12 @@ LangGraph is a fine optional adapter for complex graphs, but it should not be a 
 
 ## Next: evidence and sign-off
 
-- [ ] Evidence links between a task, a file and a record, from `closeTaskEvidence*` and
+- [x] Evidence links between a record and its support, from `closeTaskEvidence*` and
       `reconAuditPackPure.ts`.
 - [ ] Close package index and archive rules from `closeAuditPackagePure.ts` (238) and
       `closeAuditPackageZip*`.
-- [ ] Sign-off overrides, certification gate, reopen rules from `approvalSeparation.ts` (138),
+- [x] Sign-off override with a reason and a manager role.
+- [ ] Certification gate and reopen rules from `approvalSeparation.ts` (138),
       `approvalsQueuePure.ts`, `closeCertificationPolicy.ts`.
 - [ ] `signoff`: role matrices, delegated approval, dual control.
 

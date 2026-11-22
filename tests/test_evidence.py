@@ -74,3 +74,18 @@ def test_chain_detects_deletion():
 
 def test_sha256_bytes():
     assert sha256_bytes(b"abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+def test_links_are_recorded_and_verified(tmp_path):
+    from yoraito_core.evidence import EvidencePack
+
+    pack = EvidencePack(tool="test-tool")
+    pack.add_bytes("support.csv", b"a,b\n")
+    pack.link("match:TX-1", "support.csv", "supported_by", {"row": 4})
+    out = pack.write(tmp_path / "pack.zip")
+    report = EvidencePack.verify(out)
+    assert report["ok"], report["errors"]
+    import json, zipfile
+    with zipfile.ZipFile(out) as z:
+        manifest = json.loads(z.read("manifest.json"))
+    assert manifest["links"] == [{"from": "match:TX-1", "to": "support.csv", "relation": "supported_by", "meta": {"row": 4}}]

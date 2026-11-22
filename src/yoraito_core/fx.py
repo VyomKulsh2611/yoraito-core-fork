@@ -9,11 +9,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Iterable
+from typing import Iterable, Protocol, Sequence
 
 
 class RateNotFound(LookupError):
     pass
+
+
+class RateProvider(Protocol):
+    """A source of rates. The caller decides the date range and the pairs."""
+
+    def rates(self, base: str, quote: str, start: date, end: date) -> Iterable["Rate"]:
+        ...
 
 
 @dataclass(frozen=True)
@@ -58,6 +65,15 @@ class RateTable:
         value = amount if isinstance(amount, Decimal) else Decimal(str(amount))
         rate = self.get(base, quote, as_of)
         return (value * rate.rate).quantize(Decimal(1).scaleb(-scale), rounding=ROUND_HALF_UP)
+
+    def add_from_provider(self, provider: RateProvider, pairs: Sequence[tuple[str, str]],
+                          start: date, end: date) -> int:
+        added = 0
+        for base, quote in pairs:
+            for rate in provider.rates(base, quote, start, end):
+                self.add(rate)
+                added += 1
+        return added
 
     def history(self, base: str, quote: str) -> list[Rate]:
         return sorted((r for r in self._rates if {r.base, r.quote} == {base.upper(), quote.upper()}),

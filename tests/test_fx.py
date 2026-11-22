@@ -39,3 +39,24 @@ def test_history_and_validation():
     assert [r.rate for r in rates.history("USD", "EUR")] == [Decimal("1.10"), Decimal("1.12")]
     with pytest.raises(ValueError):
         Rate("EUR", "USD", Decimal("0"), date(2026, 1, 1))
+
+
+class FakeProvider:
+    def __init__(self, rates):
+        self._rates = rates
+        self.calls = []
+
+    def rates(self, base, quote, start, end):
+        self.calls.append((base, quote, start, end))
+        return [r for r in self._rates if r.base == base and r.quote == quote]
+
+
+def test_add_from_provider():
+    from datetime import date as d
+
+    provider = FakeProvider([Rate("GBP", "USD", Decimal("1.25"), d(2026, 10, 1), "test")])
+    table = RateTable()
+    added = table.add_from_provider(provider, [("GBP", "USD")], d(2026, 10, 1), d(2026, 10, 31))
+    assert added == 1
+    assert table.get("GBP", "USD").rate == Decimal("1.25")
+    assert provider.calls == [("GBP", "USD", d(2026, 10, 1), d(2026, 10, 31))]
