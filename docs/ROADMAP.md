@@ -180,3 +180,11 @@ react-dropzone, SheetJS and papaparse. Publish as `@yoraito/ui`, versioned indep
 - [ ] Migrate the remaining tools.
 - Blocked on: core repository visibility, PyPI trusted publishing and an npm token. See
   `docs/TEAM-EMAIL.md`.
+
+## Connector writes
+
+- [x] Journal entries and expenses for QuickBooks, Xero, Zoho and Tally.
+- [x] Journals for Sage and NetSuite; raw create/update/delete everywhere.
+- [x] Dry run, idempotency keys and a capability matrix.
+- [ ] Typed invoices, bills, payments, refunds and attachments.
+- [ ] Plaid, Stripe, BILL, Gusto and Ramp connectors.

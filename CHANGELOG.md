@@ -44,4 +44,7 @@ each reimplementing, with tests and a documented extension point for each.
 
 ### Earlier
 
+- Connector writes: journal entries and expenses for QuickBooks, Xero, Zoho and Tally; journals for
+  Sage and NetSuite; raw create/update/delete for every connector; dry run and idempotency keys.
+- `LLM.get_llm_call()` and `get_json_call()` for a simple system/user callable.
 - Storage, ledger, money, paths, secrets, local API guard, OAuth, six connectors, consolidation, MCP.

@@ -35,6 +35,7 @@ business.
 | `fx` | Dated `Rate` | `RateProvider` |
 | `mapping` | Source code to standard code | Layer precedence; suggestions are deterministic |
 | `sqlguard` | One statement, read only | Regex or the `sqlglot` parser, with a dialect |
+| `connectors` | Read plus `create_journal_entry`, `create_expense`, raw `post`/`put`/`delete` | Provider clients; the capability matrix states what is supported |
 | `excel` | Rows of dicts | Header, freeze, filter, widths; product layouts stay in the product |
 | `redact` | `RedactionPolicy` | Patterns, PII toggles, placeholder |
 | `trace`, `netguard`, `runlog`, `eval`, `staleness` | No data shape | Behaviour is configured by arguments |

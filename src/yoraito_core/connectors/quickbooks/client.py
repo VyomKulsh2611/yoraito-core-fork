@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from ...ratelimit import RateLimiter
+from ..writes import Expense, JournalEntry, WriteResult, expense_payload, journal_payload
 from .auth import TokenVault
 
 BASE_URLS = {
@@ -139,6 +140,59 @@ class QboClient:
         raise QboError(0, "gave up after retries", "")
 
     # -- entities ------------------------------------------------------------------
+
+    def _write(self, method: str, path: str, body: dict, idempotency_key: str | None = None) -> dict:
+        refreshed = False
+        for attempt in range(1, self.max_attempts + 1):
+            self.limiter.acquire(self.realm_id)
+            response = self.http.request(
+                method, f"{self.base}/{path}", params={"minorversion": MINOR_VERSION}, json=body,
+                headers={"Authorization": f"Bearer {self.vault.access_token(self.realm_id)}",
+                         "Accept": "application/json", "Content-Type": "application/json",
+                         **({"Request-Id": idempotency_key} if idempotency_key else {})},
+                timeout=130.0,
+            )
+            if response.status_code == 401 and not refreshed:
+                self.vault.invalidate_access(self.realm_id)
+                refreshed = True
+                continue
+            if response.status_code == 429 and attempt < self.max_attempts:
+                self.sleep(float(response.headers.get("Retry-After", 60)))
+                continue
+            if response.status_code >= 500 and attempt < self.max_attempts:
+                self.sleep(min(2 ** attempt, 30))
+                continue
+            if response.status_code not in (200, 201):
+                raise QboError(response.status_code, _fault_message(response), response.headers.get("intuit_tid", ""))
+            return response.json() if response.content else {}
+        raise QboError(0, "gave up after retries", "")
+
+    def post(self, path: str, body: dict, idempotency_key: str | None = None) -> dict:
+        return self._write("POST", path, body, idempotency_key)
+
+    def put(self, path: str, body: dict) -> dict:
+        return self._write("PUT", path, body)
+
+    def delete(self, path: str) -> dict:
+        return self._write("DELETE", path, {})
+
+    def create_journal_entry(self, entry: JournalEntry, dry_run: bool = False,
+                             idempotency_key: str | None = None) -> WriteResult:
+        body = journal_payload("quickbooks", entry)
+        if dry_run:
+            return WriteResult("quickbooks", "journal_entry", True, raw=body, dry_run=True)
+        raw = self.post("journalentry", body, idempotency_key=idempotency_key)
+        entity = raw.get("JournalEntry") or {}
+        return WriteResult("quickbooks", "journal_entry", True, str(entity.get("Id") or "") or None, raw=raw)
+
+    def create_expense(self, expense: Expense, dry_run: bool = False,
+                       idempotency_key: str | None = None) -> WriteResult:
+        body = expense_payload("quickbooks", expense)
+        if dry_run:
+            return WriteResult("quickbooks", "expense", True, raw=body, dry_run=True)
+        raw = self.post("purchase", body, idempotency_key=idempotency_key)
+        entity = raw.get("Purchase") or {}
+        return WriteResult("quickbooks", "expense", True, str(entity.get("Id") or "") or None, raw=raw)
 
     def query_all(self, entity: str, where: str | None = None) -> Iterator[dict]:
         """Every record of ``entity``, 1,000 at a time.

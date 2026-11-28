@@ -45,6 +45,7 @@ from collections.abc import Callable, Iterator
 import httpx
 
 from ...ratelimit import RateLimiter
+from ..writes import JournalEntry, WriteResult, journal_payload
 from .auth import SageAuth, SageAuthError
 
 API = "https://api.accounting.sage.com/v3.1"
@@ -102,6 +103,52 @@ class SageClient:
     def get(self, path: str, params: dict | None = None):
         return _get(self.http, self.auth, self.auth_id, self.limiter, self.sleep, self.max_attempts, path, params,
                     business_id=self.business_id)
+
+    def _send(self, method: str, path: str, body: dict | None = None) -> dict:
+        refreshed = False
+        headers = {"Accept": "application/json", "Content-Type": "application/json", "X-Business": self.business_id}
+        for attempt in range(1, self.max_attempts + 1):
+            self.limiter.acquire(self.auth_id)
+            response = self.http.request(method, f"{API}/{path}", json=body, headers={**headers,
+                                         "Authorization": f"Bearer {self.auth.access_token(self.auth_id)}"},
+                                         timeout=120.0)
+            if response.status_code == 401 and not refreshed:
+                self.auth.invalidate_access(self.auth_id)
+                refreshed = True
+                continue
+            if response.status_code == 429:
+                if attempt < self.max_attempts:
+                    retry_after = response.headers.get("Retry-After", "")
+                    self.sleep(float(retry_after) if retry_after.isdigit() else min(5.0 * 2 ** (attempt - 1), 120.0))
+                    continue
+            if response.status_code >= 500 and attempt < self.max_attempts:
+                self.sleep(min(2.0 ** attempt, 30.0))
+                continue
+            if response.status_code in (401, 403):
+                message, code = _message(response)
+                raise SageNotPermitted(response.status_code, message, code)
+            if response.status_code not in (200, 201, 204):
+                message, code = _message(response)
+                raise SageError(response.status_code, message, code)
+            return response.json() if response.content else {}
+        raise SageError(0, "gave up after retries")
+
+    def post(self, path: str, body: dict) -> dict:
+        return self._send("POST", path, body)
+
+    def put(self, path: str, body: dict) -> dict:
+        return self._send("PUT", path, body)
+
+    def delete(self, path: str) -> dict:
+        return self._send("DELETE", path)
+
+    def create_journal_entry(self, entry: JournalEntry, dry_run: bool = False) -> WriteResult:
+        body = journal_payload("sage", entry)
+        if dry_run:
+            return WriteResult("sage", "journal_entry", True, raw=body, dry_run=True)
+        raw = self.post("journal_entries", body)
+        identifier = raw.get("id") if isinstance(raw, dict) else None
+        return WriteResult("sage", "journal_entry", True, str(identifier) if identifier else None, raw=raw)
 
     def paged(self, path: str, params: dict | None = None) -> Iterator[dict]:
         """Every item of an index endpoint, 200 a page, until ``$next`` is null."""

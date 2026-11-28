@@ -302,3 +302,23 @@ framework.
 7. Core: a `files` extra (xlsx and CSV readers) and a `lineage` helper, then adopt them.
 
 One module per PR. Do not combine the sweep with a feature.
+
+## Endgame and TypeScript
+
+Endgame is the paid platform and is not a Python consumer. Do not add `yoraito-core` to the
+TypeScript app.
+
+- Python agents in `endgame/agents`: import `matching`, `matching_fields`, `audit`, `period`,
+  `calendar`, `redact`, `runlog`, `evidence`, `signoff`, `staleness`, `skills`, `tools`, `prompts`
+  and `llm_litellm`.
+- TypeScript services: adopt the contracts. The evidence manifest, sign-off record, tool schema and
+  skill manifest are JSON; period keys, SSRF rules and the match verdict are rules.
+- Replace the duplicated services with calls to the Python side where they are server-side, or align
+  the JSON shape where the service stays in TypeScript.
+- Keep tenancy, RBAC, job queues, the AI gateway and storage governance in endgame.
+
+`yoraito` (the paid TypeScript app) follows the same contract rule. `yoraito-site` uses
+`@yoraito/ui`. `DSWDBenchmark`, `cpa-billing-mvp`, `netsuite-relay` and the legacy repos have their
+own section in their README.
+
+Every repository now carries a "Yoraito Core" section in its README or PRD.
