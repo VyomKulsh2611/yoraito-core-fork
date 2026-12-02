@@ -14,7 +14,7 @@ pull request.
 - Run the tests and the linter before you push.
 - Sign off your commits with `git commit -s`. We use the Developer Certificate of Origin
   and do not require a CLA.
-- By contributing, you agree that your contribution is licensed under the repository's MIT
+- By contributing, you agree that your contribution is licensed under the repository's AGPL-3.0-only
   licence.
 
 ## Security

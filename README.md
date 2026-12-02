@@ -79,7 +79,7 @@ c.write_consolidation(store, group.group_id, date(2026, 1, 1), date(2026, 3, 31)
 
 ## License
 
-MIT
+AGPL-3.0-only. See [LICENSE](LICENSE).
 
 ## Getting started
 

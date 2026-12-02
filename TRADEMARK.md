@@ -1,12 +1,12 @@
 # Trademark policy
 
-The code in this repository is licensed under MIT. See [LICENSE](LICENSE).
+The code in this repository is licensed under AGPL-3.0-only. See [LICENSE](LICENSE).
 
 The Yoraito name, logo and product names are **not** licensed with the code.
 
 You may:
 
-- use the code, including commercially, under the MIT licence;
+- use the code, including commercially, under the AGPL-3.0-only licence;
 - state factually that your project is derived from, or compatible with, a Yoraito tool.
 
 You may not:

@@ -19,8 +19,9 @@ Do not put the UI in core. Do not put core in the UI.
 - **Prefer a dependency over a copy.** Pin a range, record the licence, and update it.
 - **Vendor only when** the upstream is unmaintained, we must patch it, or a licence requires it. Keep
   the patch in one file and send it upstream.
-- **No copyleft in core.** MIT, Apache 2.0 and BSD are fine. AGPL and SSPL stay out of the runtime
-  package; use them, if at all, behind an optional process boundary.
+- **Dependencies stay permissive.** MIT, Apache 2.0 and BSD are fine. GPL, AGPL and SSPL stay out of
+  the runtime package; core itself is AGPL-3.0-only, so use copyleft dependencies only behind an
+  optional process boundary.
 - **Heavy dependencies go in extras.** pandas, PDF, OCR, embeddings and provider SDKs never enter
   the default install.
 - **One adapter per concern.** A provider, a queue or a vector store gets an interface in core and an
@@ -178,8 +179,7 @@ react-dropzone, SheetJS and papaparse. Publish as `@yoraito/ui`, versioned indep
 
 - [ ] Migrate recon and DD as the reference PRs.
 - [ ] Migrate the remaining tools.
-- Blocked on: core repository visibility, PyPI trusted publishing and an npm token. See
-  `docs/TEAM-EMAIL.md`.
+- Blocked on: PyPI trusted publishing and an npm token.
 
 ## Connector writes
 
