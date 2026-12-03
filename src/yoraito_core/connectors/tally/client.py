@@ -347,6 +347,9 @@ class TallyClient:
         """Send an Import Data request and return TallyPrime's answer unchecked: a refused import still carries the
         counters and LINEERROR text the caller needs (see :mod:`.imports`)."""
         root = parse(self._send(body))
+        if root.tag.upper() == "RESPONSE" and (root.text or "").strip():
+            # TallyPrime's answer to a request it does not take, e.g. "Unknown Request, cannot be processed".
+            raise TallyResponseError(f"TallyPrime did not take the import request: {root.text.strip()}")
         if root.tag.upper() != "ENVELOPE":
             raise TallyResponseError(f"expected a Tally ENVELOPE, got <{root.tag}>; is this TallyPrime's port?")
         return root

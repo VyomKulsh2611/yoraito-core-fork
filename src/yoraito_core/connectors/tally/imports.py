@@ -1,4 +1,4 @@
-"""Posting a voucher into TallyPrime (Import Data), as an optional voucher by default.
+"""Posting a voucher into TallyPrime (an Import request), as an optional voucher by default.
 
 An optional voucher sits in TallyPrime without touching the books until a person there makes it regular, so nothing
 is posted without their say. The reply is read from its counters, never from words in it: a successful import answers
@@ -183,18 +183,20 @@ def import_request(company: str, voucher: Voucher) -> str:
         + "</ALLLEDGERENTRIES.LIST>"
         for line in voucher.lines
     )
-    # The documented Import Data envelope (help.tallysolutions.com sample-xml), as YoraitoWork sent it.
+    # TallyPrime's Import request (TALLYREQUEST Import, TYPE Data, ID Vouchers). TallyPrime 7.2 answers the older
+    # "Import Data" envelope with a bare <RESPONSE>Unknown Request, cannot be processed</RESPONSE> (4 Dec 2026), as it
+    # does the old export reports; this form posts, and its reply carries the same counters.
     return (
-        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA>"
-        "<REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES>"
-        f"<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA>"
+        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import</TALLYREQUEST><TYPE>Data</TYPE><ID>Vouchers</ID>"
+        "</HEADER><BODY><DESC><STATICVARIABLES>"
+        f"<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY></STATICVARIABLES></DESC><DATA>"
         f"<TALLYMESSAGE xmlns:UDF=\"TallyUDF\"><VOUCHER VCHTYPE={quoteattr(voucher.voucher_type)} ACTION=\"Create\">"
         f"<DATE>{voucher.day:%Y%m%d}</DATE><VOUCHERTYPENAME>{escape(voucher.voucher_type)}</VOUCHERTYPENAME>"
         + ("<ISOPTIONAL>Yes</ISOPTIONAL>" if voucher.optional else "")
         + f"<NARRATION>{escape(voucher.narration)}</NARRATION>"
         + (f"<REFERENCE>{escape(voucher.reference)}</REFERENCE>" if voucher.reference else "")
         + (f"<PARTYLEDGERNAME>{escape(voucher.party_ledger)}</PARTYLEDGERNAME>" if voucher.party_ledger else "")
-        + f"{lines}</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>"
+        + f"{lines}</VOUCHER></TALLYMESSAGE></DATA></BODY></ENVELOPE>"
     )
 
 

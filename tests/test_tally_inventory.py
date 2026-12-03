@@ -86,7 +86,7 @@ class Fake:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = request.content.decode("utf-16-le")
         self.requests.append(body)
-        if "<TALLYREQUEST>Import Data</TALLYREQUEST>" in body:
+        if "<TALLYREQUEST>Import</TALLYREQUEST><TYPE>Data</TYPE><ID>Vouchers</ID>" in body:
             answer = self.import_reply
         elif "<TYPE>Godown</TYPE>" in body:
             answer = GODOWNS
@@ -147,6 +147,12 @@ def test_import_posts_an_optional_voucher_and_reads_the_counters():
                             "lines": [{"ledger": "Stock", "amount": 100.5}, {"ledger": "Freight", "amount": -100.5}]})
     body = import_request(COMPANY, voucher)
     assert "<ISOPTIONAL>Yes</ISOPTIONAL>" in body and "<DATE>20261101</DATE>" in body and "<REFERENCE>K-1</REFERENCE>" in body
+    # TallyPrime 7.2 takes the Import form; it answers the older "Import Data" envelope with "Unknown Request".
+    assert body.startswith("<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import</TALLYREQUEST><TYPE>Data</TYPE><ID>Vouchers</ID></HEADER>")
+    assert "<DATA><TALLYMESSAGE" in body and "Import Data" not in body
+    unknown_request = client(Fake("<RESPONSE>Unknown Request, cannot be processed</RESPONSE>"))
+    with pytest.raises(Exception, match="did not take the import request: Unknown Request"):
+        import_voucher(unknown_request, voucher)
     assert "<LEDGERNAME>Stock</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-100.50</AMOUNT>" in body
     assert "<LEDGERNAME>Freight</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>100.50</AMOUNT>" in body
     result = import_voucher(client(Fake()), voucher)
