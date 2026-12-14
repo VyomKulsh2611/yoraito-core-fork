@@ -174,3 +174,73 @@ def test_429_is_retried_with_retry_after(fake, auth):
                                    limiter=FAST, sleep=slept.append)
     assert len(client.all("accounts")) == len(NAMES)
     assert slept == [3.0]
+
+
+class Collect:
+    def __init__(self):
+        self.tools = {}
+
+    def tool(self, name=None, **options):
+        def decorate(fn):
+            self.tools[name] = fn
+            return fn
+        return decorate
+
+
+def _export(tmp_path):
+    import csv
+    path = tmp_path / "gl.csv"
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Posting Date", "Document No.", "G/L Account No.", "G/L Account Name", "Description", "Amount"])
+        for r in ROWS:
+            writer.writerow([r["posting_date"], r["document_number"], r["account_number"], NAMES[r["account_number"]],
+                             r["description"], r["amount"]])
+    return path
+
+
+def test_rows_from_export_reads_navision_columns(tmp_path):
+    from yoraito_core.connectors.businesscentral.fake import rows_from_export
+    rows, names = rows_from_export(str(_export(tmp_path)))
+    assert len(rows) == len(ROWS) and names["71005"] == "Contracted services"
+    bad = tmp_path / "bad.csv"
+    bad.write_text("Date,Text\n2026-10-01,x\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="account number"):
+        rows_from_export(str(bad))
+
+
+def test_mcp_tools_read_a_fake_ledger(tmp_path, monkeypatch):
+    from yoraito_core.connectors.businesscentral import mcp_pack
+    from yoraito_core.mcp import ToolAudit
+    monkeypatch.setenv("YORAITO_BC_FAKE_LEDGER", str(_export(tmp_path)))
+    monkeypatch.setenv("YORAITO_BC_COMPANY", "Airport Demo Ltd.")
+    session = mcp_pack._Session()
+    server = Collect()
+    mcp_pack.add_tools(server, ToolAudit(tmp_path / "calls.jsonl"), lambda: session)
+    assert sorted(server.tools) == ["bc_accounts", "bc_capabilities", "bc_companies", "bc_general_ledger",
+                                    "bc_trial_balance"]
+    assert server.tools["bc_companies"]()["companies"][0]["name"] == "Airport Demo Ltd."
+    assert len(server.tools["bc_accounts"]()["accounts"]) == len(NAMES)
+    gl = server.tools["bc_general_ledger"]("2026-10-01", "2026-10-31", account_number="71005")
+    assert gl["fake"] is True and gl["total_rows"] == 1 and gl["entries"][0]["memo"] == "Security services October"
+    tb = server.tools["bc_trial_balance"]("2026-10-31")
+    assert tb["total_debit"] == tb["total_credit"] and {a["number"] for a in tb["accounts"]} >= {"10100", "20100"}
+    assert server.tools["bc_capabilities"]()["write"] is False
+    with pytest.raises(Exception, match="YYYY-MM-DD"):
+        server.tools["bc_trial_balance"]("31/10/2026")
+
+
+def test_mcp_session_needs_settings(monkeypatch):
+    from yoraito_core.connectors.businesscentral import mcp_pack
+    for name in ("YORAITO_BC_FAKE_LEDGER", "YORAITO_BC_TENANT", "YORAITO_BC_CLIENT_ID", "YORAITO_BC_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(ValueError, match="YORAITO_BC_TENANT"):
+        mcp_pack._Session()
+
+
+def test_standalone_server_lists_the_tools(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setenv("YORAITO_HOME", str(tmp_path))
+    from yoraito_core.connectors.businesscentral.mcp_pack import build_server
+    names = sorted(tool.name for tool in asyncio.run(build_server().list_tools()))
+    assert names == ["bc_accounts", "bc_capabilities", "bc_companies", "bc_general_ledger", "bc_trial_balance"]

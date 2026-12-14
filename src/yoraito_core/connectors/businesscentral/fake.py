@@ -152,3 +152,54 @@ class FakeBusinessCentral:
         if skip + self.page_size < len(records):
             body["@odata.nextLink"] = str(request.url.copy_merge_params({"$skiptoken": str(skip + self.page_size)}))
         return httpx.Response(200, content=json.dumps(body, default=str), headers={"Content-Type": "application/json"})
+
+
+# Column names a ledger export may use for each field (Navision / Business Central "General Ledger Entries", or plain).
+EXPORT_COLUMNS = {
+    "posting_date": ("Posting Date", "posting_date", "postingDate", "Date"),
+    "document_number": ("Document No.", "document_number", "documentNumber", "Document No"),
+    "document_type": ("Document Type", "document_type", "documentType"),
+    "account_number": ("G/L Account No.", "account_number", "accountNumber", "Account No."),
+    "account_name": ("G/L Account Name", "account_name", "Account Name"),
+    "description": ("Description", "description"),
+    "amount": ("Amount", "amount"),
+    "debit": ("Debit Amount", "debit"),
+    "credit": ("Credit Amount", "credit"),
+}
+
+
+def rows_from_export(path: str) -> tuple[list[dict], dict[str, str]]:
+    """Ledger rows (and account names, when the export has them) from a CSV or .xlsx ledger export."""
+    import csv
+    from pathlib import Path
+
+    file = Path(path)
+    if file.suffix.lower() in (".xlsx", ".xlsm"):
+        from openpyxl import load_workbook  # the files extra
+
+        sheet = load_workbook(file, read_only=True, data_only=True).worksheets[0]
+        values = list(sheet.iter_rows(values_only=True))
+        header, body = [str(h or "").strip() for h in values[0]], values[1:]
+        records = [dict(zip(header, r)) for r in body]
+    else:
+        with file.open(newline="", encoding="utf-8-sig") as handle:
+            records = list(csv.DictReader(handle))
+    if not records:
+        return [], {}
+    present = set(records[0])
+    pick = {field: next((c for c in names if c in present), None) for field, names in EXPORT_COLUMNS.items()}
+    if not pick["posting_date"] or not pick["account_number"] or not (pick["amount"] or pick["debit"]):
+        raise ValueError(f"{file.name}: needs a posting date, an account number and an amount (or debit/credit) column")
+    rows, names = [], {}
+    for record in records:
+        if record.get(pick["posting_date"]) in (None, ""):
+            continue
+        row = {field: record.get(column) for field, column in pick.items() if column}
+        number = str(row.get("account_number") or "").strip()
+        if number.endswith(".0"):
+            number = number[:-2]
+        row["account_number"] = number
+        if row.get("account_name"):
+            names.setdefault(number, str(row["account_name"]))
+        rows.append(row)
+    return rows, names
