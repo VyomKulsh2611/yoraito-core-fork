@@ -55,10 +55,13 @@ period = ["holidays>=0.60"]
 [project.scripts]
 # TallyPrime as MCP tools over stdio (needs the mcp extra). YoraitoWork starts it for connector.tally.*.
 yoraito-tally-mcp = "yoraito_core.connectors.tally.mcp_pack:main"
+# Dynamics 365 Business Central as read-only MCP tools over stdio (needs the mcp extra). YoraitoWork starts it.
+yoraito-businesscentral-mcp = "yoraito_core.connectors.businesscentral.mcp_pack:main"
 
 [project.entry-points."yoraito.mcp_packs"]
 # The same tally_* tools in yoraito-mcp's shared server (pack contract 1, see yoraito-mcp docs/packs.md).
 tally = "yoraito_core.connectors.tally.mcp_pack:register"
+businesscentral = "yoraito_core.connectors.businesscentral.mcp_pack:register"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6", "build>=1.2", "mcp>=2.3,<3"]

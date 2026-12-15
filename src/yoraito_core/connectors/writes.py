@@ -99,6 +99,8 @@ WRITE_CAPABILITIES: dict[str, dict[str, bool]] = {
     "sage": {"journal_entry": True, "expense": False, "raw": True},
     "netsuite": {"journal_entry": True, "expense": False, "raw": True},
     "tally": {"journal_entry": True, "expense": True, "raw": True},
+    # Read-only: the connector asks Business Central for read permission sets only.
+    "businesscentral": {"journal_entry": False, "expense": False, "raw": False},
 }
 
 
