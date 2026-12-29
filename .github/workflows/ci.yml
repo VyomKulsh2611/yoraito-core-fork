@@ -34,15 +34,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - run: pip install bandit pip-audit semgrep
+      # What this package installs, with every extra. Before the scanners go in: pip-audit reads the whole environment, and
+      # their own pinned packages used to fail this job while ours were never looked at.
+      - run: pip install pip-audit -e ".[exchange,mcp,files,excel,llm,sqlguard,period]"
+      - run: pip-audit --skip-editable
+      - run: pip install bandit semgrep
       - run: bandit -r src -q
-      - run: pip-audit
       - run: semgrep --config p/python --error src
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The scanner itself (MIT). Its GitHub action wants a paid licence when the repository belongs to an organization.
+      # It reads every commit, so the checkout above fetches the whole history.
+      - uses: actions/setup-go@v6
+        with: { go-version: stable, cache: false }
+      - run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner --verbose .
 
   build:
     runs-on: ubuntu-latest
