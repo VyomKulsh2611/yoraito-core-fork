@@ -1,0 +1,4 @@
+# Made-up values in tests, each checked by hand. One line for each finding, so anything new still fails the job.
+3f12894538f753d3bc9ffc4062d2e85b526f64ac:tests/test_mcp.py:generic-api-key:31
+4ac387b24792d1d87c53fe4ada1a06d3665da570:tests/test_sage.py:generic-api-key:359
+3a8b85d054ea0074865fb046c2c17aa8d51882bf:tests/test_exchange.py:generic-api-key:79
